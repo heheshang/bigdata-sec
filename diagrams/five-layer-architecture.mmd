@@ -1,0 +1,52 @@
+graph TD
+    subgraph AI["AI 研判应用层"]
+        A1["LLM Agent 框架"]
+        A2["数据结构化预处理"]
+        A3["跨索引关联分析"]
+        A4["安全报告生成"]
+        A1 --> A2 --> A3 --> A4
+    end
+
+    subgraph BACKEND["后端服务调度层"]
+        B1["REST API<br/>Spring Boot"]
+        B2["异步任务管理"]
+        B3["状态流转管控<br/>PENDING→QUEUED→RUNNING→AI_PENDING→SUCCESS/FAILED"]
+        B4["Python 轻量化服务<br/>预处理·规则匹配"]
+        B1 --> B2 --> B3
+        B4 -.-> B2
+    end
+
+    subgraph COMPUTE["大数据计算层"]
+        C1["Spark on YARN"]
+        C2["Pipeline 任务编排"]
+        C3["日志清洗阶段"]
+        C4["字段标准化阶段"]
+        C5["规则匹配阶段"]
+        C6["关联挖掘阶段"]
+        C7["结果过滤阶段"]
+        C8["产物落地阶段"]
+        C1 --> C2
+        C2 --> C3 --> C4 --> C5 --> C6 --> C7 --> C8
+    end
+
+    subgraph STORAGE["检索存储层"]
+        D1["Elasticsearch 集群<br/>15-20 安全索引"]
+        D2["ES 差集增量挖掘"]
+        D3["Agent-bundle 证据压缩"]
+        D4["HDFS 存储<br/>挖掘中间产物·取证包"]
+        D1 --> D2
+        D2 --> D3 --> D4
+    end
+
+    subgraph PERSIST["持久化数据层"]
+        E1["PostgreSQL<br/>任务配置·状态·报告·审计"]
+    end
+
+    AI -->|"AI研判请求"| BACKEND
+    BACKEND -->|"任务调度"| COMPUTE
+    BACKEND -->|"ES挖掘请求"| STORAGE
+    COMPUTE -->|"结果写入"| STORAGE
+    COMPUTE -->|"状态更新"| PERSIST
+    BACKEND -->|"状态持久化"| PERSIST
+    STORAGE -.->|"查询检索"| COMPUTE
+    STORAGE -.->|"证据读取"| AI

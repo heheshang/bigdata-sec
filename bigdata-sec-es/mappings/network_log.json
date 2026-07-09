@@ -1,0 +1,29 @@
+{
+  "index_patterns": ["sec-network-*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 5,
+      "number_of_replicas": 1,
+      "refresh_interval": "30s",
+      "index.lifecycle.name": "security-lifecycle",
+      "index.lifecycle.rollover_alias": "sec-network"
+    },
+    "mappings": {
+      "properties": {
+        "@timestamp":      { "type": "date" },
+        "device_id":       { "type": "keyword" },
+        "event_type":      { "type": "keyword" },
+        "risk_level":      { "type": "keyword" },
+        "src_ip":           { "type": "ip" },
+        "src_port":        { "type": "integer" },
+        "dst_ip":          { "type": "ip" },
+        "dst_port":        { "type": "integer" },
+        "protocol":        { "type": "keyword" },
+        "action":          { "type": "keyword" },
+        "bytes_sent":      { "type": "long" },
+        "bytes_received":  { "type": "long" },
+        "raw_log":         { "type": "text", "index": false }
+      }
+    }
+  }
+}

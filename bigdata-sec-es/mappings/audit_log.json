@@ -1,0 +1,28 @@
+{
+  "index_patterns": ["sec-audit-*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 3,
+      "number_of_replicas": 1,
+      "refresh_interval": "30s",
+      "index.lifecycle.name": "security-lifecycle",
+      "index.lifecycle.rollover_alias": "sec-audit"
+    },
+    "mappings": {
+      "properties": {
+        "@timestamp":  { "type": "date" },
+        "device_id":   { "type": "keyword" },
+        "event_type":  { "type": "keyword" },
+        "risk_level":  { "type": "keyword" },
+        "user_name":   { "type": "keyword" },
+        "action":      { "type": "keyword" },
+        "target_type": { "type": "keyword" },
+        "target_id":   { "type": "keyword" },
+        "source_ip":   { "type": "ip" },
+        "result":      { "type": "keyword" },
+        "detail":      { "type": "text" },
+        "raw_log":     { "type": "text", "index": false }
+      }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+groups:
+  - name: sec-tasks
+    rules:
+      - alert: TaskFailureRateHigh
+        expr: rate(sec_task_failed_total[5m]) > 0.1
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "Task failure rate > 10% in last 5 minutes" }
+      - alert: TaskStuckRunning
+        expr: sec_task_running > 0 and (time() - max by (task_id) (sec_task_duration_seconds_max)) > 7200
+        labels: { severity: warning }
+        annotations: { summary: "Task running > 2 hours without completion" }

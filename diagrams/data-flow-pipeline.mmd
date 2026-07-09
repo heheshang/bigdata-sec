@@ -1,0 +1,60 @@
+graph LR
+    subgraph INPUT["日志输入"]
+        I1["主机安全日志<br/>sec-host-*"]
+        I2["网络安全日志<br/>sec-network-*"]
+        I3["应用安全日志<br/>sec-app-*"]
+        I4["审计安全日志<br/>sec-audit-*"]
+    end
+
+    subgraph ES["ES 检索层"]
+        ES1["差集增量挖掘<br/>仅扫描新增日志"]
+        ES2["多索引并行<br/>线程池调度"]
+        ES3["结果聚合<br/>去重排序"]
+    end
+
+    subgraph SPARK["Spark 计算层"]
+        S1["Pipeline 编排器"]
+        S2["分区自适应优化<br/>数据倾斜打散"]
+        S3["HDFS 中间产物<br/>按日期/任务/索引分层"]
+    end
+
+    subgraph EVIDENCE["证据压缩"]
+        EV1["字段过滤<br/>保留核心溯源字段"]
+        EV2["Parquet + Snappy<br/>列式压缩存储"]
+        EV3["HDFS 轻量化取证包"]
+    end
+
+    subgraph AI["AI 研判层"]
+        A1["结构化预处理<br/>JSON→SecurityEvent"]
+        A2["Claude/MCP 模型<br/>威胁分析研判"]
+        A3["跨索引关联<br/>攻击链重构"]
+    end
+
+    subgraph OUTPUT["输出"]
+        O1["安全运营报告"]
+        O2["风险等级评估"]
+        O3["处置建议"]
+    end
+
+    INPUT --> ES
+    ES --> ES1 --> ES2 --> ES3
+    ES3 --> SPARK
+    SPARK --> S1 --> S2 --> S3
+    S3 --> EVIDENCE
+    EVIDENCE --> EV1 --> EV2 --> EV3
+    EV3 --> AI
+    AI --> A1 --> A2 --> A3
+    A3 --> OUTPUT
+    OUTPUT --> O1
+    OUTPUT --> O2
+    OUTPUT --> O3
+
+    style I1 fill:#e1f5fe
+    style I2 fill:#e1f5fe
+    style I3 fill:#e1f5fe
+    style I4 fill:#e1f5fe
+    style ES1 fill:#fff3e0
+    style ES2 fill:#fff3e0
+    style S1 fill:#f3e5f5
+    style EV2 fill:#e8f5e9
+    style A2 fill:#ffebee

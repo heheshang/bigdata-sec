@@ -1,0 +1,30 @@
+{
+  "index_patterns": ["sec-host-*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 3,
+      "number_of_replicas": 1,
+      "refresh_interval": "30s",
+      "index.lifecycle.name": "security-lifecycle",
+      "index.lifecycle.rollover_alias": "sec-host"
+    },
+    "mappings": {
+      "properties": {
+        "@timestamp":      { "type": "date" },
+        "device_id":       { "type": "keyword" },
+        "hostname":        { "type": "keyword" },
+        "event_type":      { "type": "keyword" },
+        "risk_level":      { "type": "keyword" },
+        "message":         { "type": "text" },
+        "process_name":    { "type": "keyword" },
+        "process_id":      { "type": "integer" },
+        "user_name":       { "type": "keyword" },
+        "src_ip":          { "type": "ip" },
+        "dst_ip":          { "type": "ip" },
+        "file_path":       { "type": "keyword" },
+        "file_hash":       { "type": "keyword" },
+        "raw_log":         { "type": "text", "index": false }
+      }
+    }
+  }
+}

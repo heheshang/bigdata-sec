@@ -1,0 +1,19 @@
+stateDiagram-v2
+    [*] --> PENDING: 创建任务
+    PENDING --> QUEUED: 提交到队列
+    QUEUED --> RUNNING: 开始执行
+    RUNNING --> AI_PENDING: 计算完成<br/>待AI研判
+    RUNNING --> SUCCESS: 无需AI研判
+    RUNNING --> FAILED: 执行出错
+    RUNNING --> CANCELLED: 用户终止
+    AI_PENDING --> SUCCESS: AI研判通过
+    AI_PENDING --> PENDING_MANUAL_REVIEW: LLM不可用<br/>或含CRITICAL威胁
+    AI_PENDING --> FAILED: 超时(30min)
+    PENDING_MANUAL_REVIEW --> SUCCESS: 人工确认
+    PENDING_MANUAL_REVIEW --> FAILED: 人工驳回
+    PENDING --> CANCELLED: 用户取消
+    QUEUED --> CANCELLED: 用户取消
+    RUNNING --> FAILED: 超时(2h)
+    SUCCESS --> [*]
+    FAILED --> [*]
+    CANCELLED --> [*]

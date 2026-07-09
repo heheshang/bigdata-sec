@@ -1,0 +1,18 @@
+spring:
+  datasource:
+    url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/bigdata_sec}
+    username: ${POSTGRES_USER:secuser}
+    password: ${POSTGRES_PASSWORD:secpass}
+
+spark:
+  master: local[*]
+  executor:
+    instances: 1
+    cores: 2
+    memory: 2g
+  shuffle:
+    partitions: 10
+
+yarn:
+  resource-manager:
+    url: ""

@@ -1,0 +1,22 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: bigdata-sec-api
+  datasource:
+    url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/bigdata_sec}
+    username: ${POSTGRES_USER:secops}
+    password: ${POSTGRES_PASSWORD:secops123}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+elasticsearch:
+  hosts: ${ES_HOSTS:http://localhost:9200}
+
+task:
+  async:
+    core-pool-size: 4
+    max-pool-size: 8
+    queue-capacity: 100

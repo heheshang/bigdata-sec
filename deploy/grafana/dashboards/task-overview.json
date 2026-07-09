@@ -1,0 +1,10 @@
+{
+  "title": "SOC Task Overview",
+  "uid": "soc-task-overview",
+  "panels": [
+    {"title": "Task Creation Rate", "type": "timeseries", "target": "sec.task.created"},
+    {"title": "Task Success/Fail Rate", "type": "timeseries", "target": "sec.task.success"},
+    {"title": "Running Tasks", "type": "stat", "target": "sec.task.running"},
+    {"title": "Task Duration P99", "type": "timeseries", "target": "sec.task.duration.percentile"}
+  ]
+}

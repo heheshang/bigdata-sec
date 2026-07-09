@@ -1,0 +1,30 @@
+{
+  "index_patterns": ["sec-app-*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 3,
+      "number_of_replicas": 1,
+      "refresh_interval": "30s",
+      "index.lifecycle.name": "security-lifecycle",
+      "index.lifecycle.rollover_alias": "sec-app"
+    },
+    "mappings": {
+      "properties": {
+        "@timestamp":       { "type": "date" },
+        "device_id":        { "type": "keyword" },
+        "event_type":       { "type": "keyword" },
+        "risk_level":       { "type": "keyword" },
+        "app_name":         { "type": "keyword" },
+        "app_version":      { "type": "keyword" },
+        "hostname":         { "type": "keyword" },
+        "user_name":        { "type": "keyword" },
+        "session_id":       { "type": "keyword" },
+        "http_method":      { "type": "keyword" },
+        "http_path":        { "type": "text" },
+        "http_status":      { "type": "integer" },
+        "response_time_ms": { "type": "integer" },
+        "raw_log":          { "type": "text", "index": false }
+      }
+    }
+  }
+}
