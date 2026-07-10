@@ -1,0 +1,35 @@
+{
+  "index_patterns": ["sec-proxy-*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 3,
+      "number_of_replicas": 1,
+      "refresh_interval": "30s",
+      "index.lifecycle.name": "security-lifecycle",
+      "index.lifecycle.rollover_alias": "sec-proxy"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "@timestamp":      { "type": "date", "format": "strict_date_optional_time||epoch_millis" },
+        "event_type":      { "type": "keyword" },
+        "risk_level":      { "type": "keyword" },
+        "device_id":       { "type": "keyword" },
+        "raw_log":         { "type": "text", "index": false },
+        "src_ip":          { "type": "ip" },
+        "dst_ip":          { "type": "ip" },
+        "hostname":        { "type": "keyword" },
+        "user_name":       { "type": "keyword" },
+        "message":         { "type": "text" },
+        "dst_url":         { "type": "keyword" },
+        "http_method":     { "type": "keyword" },
+        "status_code":     { "type": "short" },
+        "user_agent":      { "type": "keyword" },
+        "bytes_sent":      { "type": "long" },
+        "bytes_received":  { "type": "long" },
+        "content_type":    { "type": "keyword" },
+        "category":        { "type": "keyword" }
+      }
+    }
+  }
+}

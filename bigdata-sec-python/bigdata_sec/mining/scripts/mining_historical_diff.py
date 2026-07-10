@@ -10,6 +10,7 @@ Usage:
         --window-end 2026-07-10T01:00:00Z \\
         --baseline-date 2026-07-09 \\
         --fingerprint-fields src_ip,event_type,host.name \\
+        --bf-error-rate 0.01 \\
         --output-dir /tmp/hdfs_data/bundles/test-task-001
 
 Design (DD2):
@@ -20,11 +21,12 @@ Design (DD2):
 """
 
 import argparse
+import base64
+import io
 import json
 import logging
 import os
 import sys
-from datetime import datetime, timezone
 from typing import List, Optional
 
 logging.basicConfig(
@@ -46,20 +48,38 @@ except ImportError:
     HAS_PYBLOOM = False
 
 
+def _compute_capacity(row_count: int) -> int:
+    """
+    Compute Bloom Filter capacity based on row count.
+
+    Rules:
+      - < 100K rows: capacity = max(row_count * 3, 1000)
+      - < 1M rows:   capacity = row_count * 2
+      - >= 1M rows:  capacity = row_count * 1
+    """
+    if row_count < 100_000:
+        return max(row_count * 3, 1000)
+    elif row_count < 1_000_000:
+        return row_count * 2
+    else:
+        return row_count
+
+
 class FingerprintBloomFilter:
     """
     Bloom Filter wrapper for fingerprint pre-filtering.
 
-    Uses pybloom-live if available, otherwise falls back to a hash-set.
-    The set-based fallback has no false positives but consumes more memory
-    — suitable for dev/testing; swap to pybloom-live for production.
+    Uses pybloom-live for production. In development/test environments
+    where pybloom-live is not installed and _PYTEST_SESSION is set,
+    falls back to a Python set (high memory, zero false positives).
 
-    TODO(Incr2): Benchmark and tune false-positive rate; replace set
-    fallback with pybloom-live for large baselines (>1M rows).
+    Serialization is handled via base64 (getstate/setstate) for
+    efficient Spark broadcast.
     """
 
     def __init__(self, capacity: int = 1_000_000, error_rate: float = 0.01):
         self._error_rate = error_rate
+        self._capacity = capacity
         if HAS_PYBLOOM:
             self._bf = _PyBloomFilter(capacity=capacity, error_rate=error_rate)
             logger.info(
@@ -67,34 +87,56 @@ class FingerprintBloomFilter:
                 capacity,
                 error_rate,
             )
-        else:
+        elif os.environ.get("_PYTEST_SESSION") == "1":
             self._bf = set()
             logger.info(
-                "BloomFilter: set fallback (capacity=%d). "
-                "Install pybloom-live for memory-efficient BF.",
+                "BloomFilter: set fallback (capacity=%d) for test session. "
+                "Install pybloom-live for memory-efficient BF in production.",
                 capacity,
+            )
+        else:
+            raise RuntimeError(
+                "pybloom-live is required for production. "
+                "Install: pip install pybloom-live"
             )
 
     def add(self, item: str) -> None:
-        if isinstance(self._bf, set):
-            self._bf.add(item)
-        else:
-            self._bf.add(item)
+        self._bf.add(item)
 
     def __contains__(self, item: str) -> bool:
         return item in self._bf
 
+    def __getstate__(self) -> str:
+        """Efficient serialization for Spark broadcast — returns base64 string."""
+        buf = io.BytesIO()
+        self._bf.tofile(buf)
+        return base64.b64encode(buf.getvalue()).decode("ascii")
 
-def build_bloom_filter(baseline_fingerprints: List[str]) -> FingerprintBloomFilter:
+    def __setstate__(self, state: str) -> None:
+        """Efficient deserialization on executor — restores from base64 string."""
+        buf = io.BytesIO(base64.b64decode(state))
+        buf.seek(0)
+        self._bf = _PyBloomFilter.fromfile(buf)
+
+    def __len__(self) -> int:
+        """Approximate number of elements in the Bloom Filter."""
+        return len(self._bf)
+
+
+def build_bloom_filter(
+    baseline_fingerprints: List[str],
+    error_rate: float = 0.01,
+) -> FingerprintBloomFilter:
     """Construct a Bloom Filter from the baseline fingerprint list."""
-    capacity = max(len(baseline_fingerprints) * 2, 1000)
-    bf = FingerprintBloomFilter(capacity=capacity, error_rate=0.01)
+    capacity = _compute_capacity(len(baseline_fingerprints))
+    bf = FingerprintBloomFilter(capacity=capacity, error_rate=error_rate)
     for fp in baseline_fingerprints:
         bf.add(fp)
     logger.info(
-        "BloomFilter built: %d fingerprints loaded, capacity=%d",
+        "BloomFilter built: %d fingerprints loaded, capacity=%d, error_rate=%.3f",
         len(baseline_fingerprints),
         capacity,
+        error_rate,
     )
     return bf
 
@@ -136,6 +178,7 @@ def compute_diff(
     fingerprint_fields: List[str],
     output_dir: str,
     base_path: str = "/data/sec",
+    bf_error_rate: float = 0.01,
 ) -> Optional[int]:
     """
     Execute the historical diff mining pipeline.
@@ -146,6 +189,11 @@ def compute_diff(
     4. Pre-filter current data with BF (UDF) — reduces shuffle volume
     5. left_anti_join to find genuinely new events
     6. Write result Parquet to ``{output_dir}/{index}/diff/``
+
+    Parameters
+    ----------
+    bf_error_rate : float
+        Bloom Filter false-positive rate (default 0.01, range 0.001-0.05).
 
     Returns the row count of the diff, or ``None`` if the pipeline failed.
     """
@@ -216,7 +264,7 @@ def compute_diff(
     ]
     logger.info("Baseline distinct fingerprints: %d", len(baseline_fps))
 
-    bloom = build_bloom_filter(baseline_fps)
+    bloom = build_bloom_filter(baseline_fps, error_rate=bf_error_rate)
 
     # Broadcast the Bloom Filter for UDF use
     broadcast_bf = spark.sparkContext.broadcast(bloom)
@@ -288,7 +336,9 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--index", required=True,
-        help="ES index type (host, network, app, audit, auth)",
+        help="ES index type (host, network, app, audit, auth, dns, proxy, "
+             "firewall, process, file, registry, cloud, container, kubernetes, "
+             "threat, alert, vulnerability, email, dlp)",
     )
     parser.add_argument(
         "--es-hosts", default="localhost:9200",
@@ -311,6 +361,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         required=True,
         help="Comma-separated field names used as dedup fingerprint "
              "(e.g. src_ip,event_type,host.name)",
+    )
+    parser.add_argument(
+        "--bf-error-rate", type=float, default=0.01,
+        help="Bloom Filter false positive rate "
+             "(default 0.01, range 0.001-0.05)",
     )
     parser.add_argument(
         "--base-path", default="/data/sec",
@@ -347,6 +402,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             fingerprint_fields=fingerprint_fields,
             output_dir=args.output_dir,
             base_path=args.base_path,
+            bf_error_rate=args.bf_error_rate,
         )
     except Exception as exc:
         logger.exception("Diff pipeline failed: %s", exc)

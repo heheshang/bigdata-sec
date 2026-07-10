@@ -1,0 +1,6 @@
+{"file": ".trellis/tasks/07-10-incr2-index-expansion/design.md", "reason": "完整的 13 新索引 mapping 设计、auth_log 迁移映射、BF 优化架构"}
+{"file": "bigdata-sec-es/mappings/host_log.json", "reason": "现有压扁下划线索引模板参考（字段模式、settings 结构、ILM）"}
+{"file": "bigdata-sec-es/mappings/auth_log.json", "reason": "当前 ECS 点式版本 — 需要重写的目标文件"}
+{"file": "bigdata-sec-python/bigdata_sec/mining/scripts/mining_historical_diff.py", "reason": "BF 优化目标文件 — FingerprintBloomFilter + compute_diff"}
+{"file": ".trellis/tasks/07-10-incr2-index-expansion/implement.md", "reason": "实施步骤和验证命令"}
+{"file": "bigdata-sec-python/requirements.txt", "reason": "需要增加 pybloom-live"}

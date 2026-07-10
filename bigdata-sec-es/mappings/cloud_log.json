@@ -1,0 +1,38 @@
+{
+  "index_patterns": ["sec-cloud-*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 5,
+      "number_of_replicas": 1,
+      "refresh_interval": "30s",
+      "index.lifecycle.name": "security-lifecycle",
+      "index.lifecycle.rollover_alias": "sec-cloud"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "@timestamp":      { "type": "date", "format": "strict_date_optional_time||epoch_millis" },
+        "event_type":      { "type": "keyword" },
+        "risk_level":      { "type": "keyword" },
+        "device_id":       { "type": "keyword" },
+        "raw_log":         { "type": "text", "index": false },
+        "src_ip":          { "type": "ip" },
+        "dst_ip":          { "type": "ip" },
+        "hostname":        { "type": "keyword" },
+        "user_name":       { "type": "keyword" },
+        "message":         { "type": "text" },
+        "cloud_provider":  { "type": "keyword" },
+        "account_id":      { "type": "keyword" },
+        "region":          { "type": "keyword" },
+        "resource_type":   { "type": "keyword" },
+        "resource_id":     { "type": "keyword" },
+        "event_name":      { "type": "keyword" },
+        "source_ip":       { "type": "ip" },
+        "user_identity":   { "type": "keyword" },
+        "request_params":  { "type": "text", "index": false },
+        "response_status": { "type": "keyword" },
+        "error_code":      { "type": "keyword" }
+      }
+    }
+  }
+}

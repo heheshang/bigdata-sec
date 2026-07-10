@@ -69,6 +69,69 @@ try (InputStream is = new GZIPInputStream(new FileInputStream(file))) {
 
 **Pattern from**: `PythonAgentClient.readEvidence()`
 
+### Bloom Filter Serialization for Spark Broadcast
+
+When using `pybloom-live` Bloom Filters with Spark `broadcast()`, implement `__getstate__`/`__setstate__` using `to_base64()` / `from_base64()` to avoid Python pickling the entire internal bit array:
+
+```python
+class FingerprintBloomFilter:
+    def __getstate__(self):
+        return self._bf.to_base64()
+
+    def __setstate__(self, state):
+        from pybloom_live import BloomFilter as _PyBloomFilter
+        self._bf = _PyBloomFilter.from_base64(state)
+```
+
+**Why**: Default pickle serializes the full `_BloomFilter` C extension struct, which can be slow and fragile across executor JVM boundaries. Base64 encoding produces a compact string that Spark can handle efficiently.
+
+**Pattern from**: `mining_historical_diff.py:FingerprintBloomFilter`
+
+### Bloom Filter Production Enforcement
+
+Bloom Filter code MUST use `pybloom-live` as the only runtime implementation. Do NOT fall back to Python `set()`:
+
+```python
+HAS_PYBLOOM: bool = False
+try:
+    from pybloom_live import BloomFilter as _PyBloomFilter
+    HAS_PYBLOOM = True
+except ImportError:
+    pass
+
+class FingerprintBloomFilter:
+    def __init__(self, capacity: int = 1_000_000, error_rate: float = 0.01):
+        if not HAS_PYBLOOM:
+            raise RuntimeError(
+                "pybloom-live is required for production. "
+                "Install: pip install pybloom-live"
+            )
+```
+
+**Why**: `set()` containment for >1M rows causes OOM. `pybloom-live` uses a compact bit array with deterministic memory footprint.
+
+**Exception**: Allow `set()` fallback only when `_PYTEST_SESSION` env var is set, for unit testing without heavy dependencies.
+
+**Pattern from**: `mining_historical_diff.py:FingerprintBloomFilter`
+
+### Dynamic Bloom Filter Capacity
+
+Compute BF capacity based on row count to balance false-positive rate vs memory:
+
+```python
+def _compute_capacity(row_count: int) -> int:
+    if row_count < 100_000:
+        return max(row_count * 3, 1000)
+    elif row_count < 1_000_000:
+        return row_count * 2
+    else:
+        return row_count * 1
+```
+
+**Why**: A single capacity multiplier doesn't work well across all data volumes. Small baselines (<100K) need 3× overhead for accuracy; medium baselines (<1M) work with 2×; large baselines (1M+) must use 1× to stay within executor memory limits.
+
+**Pattern from**: `mining_historical_diff.py:_compute_capacity`
+
 ---
 
 ## Testing Requirements

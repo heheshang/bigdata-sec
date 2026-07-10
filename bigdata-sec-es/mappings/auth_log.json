@@ -11,18 +11,21 @@
     "mappings": {
       "dynamic": "strict",
       "properties": {
-        "@timestamp":     { "type": "date", "format": "strict_date_optional_time||epoch_millis" },
-        "event.type":     { "type": "keyword" },
-        "source.ip":      { "type": "ip" },
-        "destination.ip": { "type": "ip" },
-        "host.name":      { "type": "keyword" },
-        "message":        { "type": "text" },
-        "auth.action":    { "type": "keyword" },
-        "auth.user":      { "type": "keyword" },
-        "auth.method":    { "type": "keyword" },
-        "auth.result":    { "type": "keyword" },
-        "auth.mfa_type":  { "type": "keyword" },
-        "auth.session_id":{ "type": "keyword" }
+        "@timestamp":    { "type": "date", "format": "strict_date_optional_time||epoch_millis" },
+        "event_type":    { "type": "keyword" },
+        "risk_level":    { "type": "keyword" },
+        "device_id":     { "type": "keyword" },
+        "raw_log":       { "type": "text", "index": false },
+        "src_ip":        { "type": "ip" },
+        "dst_ip":        { "type": "ip" },
+        "hostname":      { "type": "keyword" },
+        "message":       { "type": "text" },
+        "action":        { "type": "keyword" },
+        "user_name":     { "type": "keyword" },
+        "auth_method":   { "type": "keyword" },
+        "auth_result":   { "type": "keyword" },
+        "mfa_type":      { "type": "keyword" },
+        "session_id":    { "type": "keyword" }
       }
     }
   }
