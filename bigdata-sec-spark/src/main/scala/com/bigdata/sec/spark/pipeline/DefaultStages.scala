@@ -1,6 +1,6 @@
 package com.bigdata.sec.spark.pipeline
 
-import org.apache.spark.sql.{Dataset, Row, SparkSession}
+import org.apache.spark.sql.{Dataset, Row}
 import org.apache.spark.sql.functions.col
 
 class LogIngestStage extends PipelineStage {
@@ -9,7 +9,7 @@ class LogIngestStage extends PipelineStage {
   override def run(ctx: PipelineContext, input: Dataset[Row]): PipelineResult = {
     val sourcePath = ctx.params.getOrElse("sourcePath",
       throw new IllegalArgumentException("LogIngestStage requires 'sourcePath' param"))
-    val format = ctx.params.getOrElse("format", "parquet")
+    val format = ctx.params.getOrElse("format", detectFormat(sourcePath))
 
     val df = format match {
       case "json" => ctx.spark.read.json(sourcePath)
@@ -17,8 +17,11 @@ class LogIngestStage extends PipelineStage {
       case other => throw new IllegalArgumentException(s"Unsupported format: $other")
     }
 
-    val count = df.count()
-    PipelineResult(data = Some(df), rowCount = count)
+    PipelineResult(data = Some(df))
+  }
+
+  private def detectFormat(path: String): String = {
+    if (path.endsWith(".json") || path.endsWith(".jsonl")) "json" else "parquet"
   }
 }
 
@@ -47,8 +50,7 @@ class FieldNormalizeStage extends PipelineStage {
       acc.withColumnRenamed(from, to)
     }
 
-    val count = df.count()
-    PipelineResult(data = Some(df), rowCount = count)
+    PipelineResult(data = Some(df))
   }
 }
 
@@ -57,7 +59,6 @@ class RuleMatchStage extends PipelineStage {
 
   override def run(ctx: PipelineContext, input: Dataset[Row]): PipelineResult = {
     val df = input.filter(col("risk_level").isNotNull)
-    val count = df.count()
-    PipelineResult(data = Some(df), rowCount = count)
+    PipelineResult(data = Some(df))
   }
 }

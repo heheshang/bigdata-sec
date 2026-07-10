@@ -1,5 +1,5 @@
 import logging
-from typing import List, Dict, Optional
+from typing import List, Dict
 from bigdata_sec.agent.models import SecurityEvent, TruncationStats, StructuredInput
 
 logger = logging.getLogger(__name__)

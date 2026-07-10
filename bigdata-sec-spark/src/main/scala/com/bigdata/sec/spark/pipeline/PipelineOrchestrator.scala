@@ -4,15 +4,9 @@ import org.apache.spark.sql.{Dataset, Row}
 
 import scala.util.{Failure, Success, Try}
 
-case class StageMetrics(
-  stageName: String,
-  inputRows: Long,
-  outputRows: Long,
-  durationMs: Long,
-  error: Option[String]
-)
-
 class PipelineOrchestrator {
+
+  private val defaultBackoffs = Seq(1, 5, 15)
 
   def execute(ctx: PipelineContext, config: PipelineConfig): List[PipelineResult] = {
     val stages = config.stages.zipWithIndex
@@ -23,22 +17,20 @@ class PipelineOrchestrator {
 
       val result = attemptStage(stage, updatedCtx, lastData, lastRowCount)
 
-      // D4: Zero-row detection
       result.data.foreach { ds =>
         val count = ds.count()
         if (count == 0) {
           val msg = s"Stage '${stage.name}' produced 0 rows"
           config.onZeroRows match {
             case AbortOnZeroRows =>
-              return results :+ result.copy(error = Some(msg))
+              return results :+ result.copy(rowCount = count, error = Some(msg))
             case WarnOnZeroRows =>
               println(s"[WARN] $msg — continuing")
-            case SkipOnZeroRows => // silent
+            case SkipOnZeroRows =>
           }
         }
       }
 
-      // Checkpoint
       if (stage.checkpointable && result.data.isDefined && result.error.isEmpty) {
         val cpPath = ctx.stagePath(stage.name)
         result.data.get.write.mode("overwrite").parquet(cpPath)
@@ -60,7 +52,7 @@ class PipelineOrchestrator {
     var lastError: Option[String] = None
     for (attempt <- 0 until stage.maxRetries) {
       if (attempt > 0) {
-        val backoff = Seq(1, 5, 15)(attempt - 1)
+        val backoff = if (attempt - 1 < defaultBackoffs.length) defaultBackoffs(attempt - 1) else 30
         Thread.sleep(backoff * 1000L)
       }
       Try {
@@ -72,7 +64,7 @@ class PipelineOrchestrator {
         case Success((result, _)) =>
           return PipelineResult(
             data = result.data,
-            rowCount = result.rowCount,
+            rowCount = result.data.map(_.count()).getOrElse(0L),
             error = None,
             checkpointPath = if (stage.checkpointable) Some(ctx.stagePath(stage.name)) else None
           )

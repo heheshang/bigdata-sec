@@ -1,7 +1,13 @@
 package com.bigdata.sec.common.evidence;
 
+import org.springframework.stereotype.Component;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
+@Component
 public class EvidenceFieldFilter {
 
     private static final Set<String> CORE_FIELDS = Set.of(
@@ -12,7 +18,14 @@ public class EvidenceFieldFilter {
 
     private static final Set<String> DEDUP_FIELDS = Set.of("raw_log", "message");
 
-    private final Set<String> contentDedup = new HashSet<>();
+    private static final int MAX_DEDUP_SIZE = 100_000;
+
+    private final LinkedHashMap<String, Boolean> contentDedup = new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
+            return size() > MAX_DEDUP_SIZE;
+        }
+    };
 
     public Map<String, Object> filter(Map<String, Object> source) {
         Map<String, Object> result = new LinkedHashMap<>();
@@ -27,8 +40,10 @@ public class EvidenceFieldFilter {
     public boolean isDuplicate(Map<String, Object> source) {
         for (String field : DEDUP_FIELDS) {
             if (source.containsKey(field)) {
-                String hash = Objects.hash(source.get(field)) + field;
-                if (!contentDedup.add(hash)) return true;
+                Object val = source.get(field);
+                String hash = sha256(String.valueOf(val) + field);
+                if (contentDedup.containsKey(hash)) return true;
+                contentDedup.put(hash, Boolean.TRUE);
             }
         }
         return false;
@@ -36,5 +51,17 @@ public class EvidenceFieldFilter {
 
     public void resetDedup() {
         contentDedup.clear();
+    }
+
+    private static String sha256(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(64);
+            for (byte b : digest) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new RuntimeException("SHA-256 not available", e);
+        }
     }
 }

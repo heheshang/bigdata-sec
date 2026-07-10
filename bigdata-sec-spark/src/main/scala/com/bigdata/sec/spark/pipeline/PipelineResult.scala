@@ -5,7 +5,7 @@ import org.apache.spark.sql.Row
 
 case class PipelineResult(
   data: Option[Dataset[Row]],
-  rowCount: Long,
+  rowCount: Long = 0L,
   error: Option[String] = None,
   checkpointPath: Option[String] = None
 )

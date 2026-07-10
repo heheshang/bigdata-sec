@@ -1,7 +1,7 @@
 import json
 import re
 from datetime import datetime
-from typing import Dict, Any, Optional
+from typing import Dict, Any
 
 SYSLOG_PATTERN = re.compile(
     r'(?:<(\d+)>)?'

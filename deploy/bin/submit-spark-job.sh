@@ -32,6 +32,8 @@ spark-submit \
     --conf spark.sql.adaptive.skewJoin.enabled=true \
     --conf spark.sql.adaptive.coalescePartitions.enabled=true \
     --conf spark.dynamicAllocation.enabled=false \
+    --conf spark.driver.extraJavaOptions="--add-exports java.base/sun.nio.ch=ALL-UNNAMED --add-opens java.base/sun.nio.ch=ALL-UNNAMED" \
+    --conf spark.executor.extraJavaOptions="--add-exports java.base/sun.nio.ch=ALL-UNNAMED --add-opens java.base/sun.nio.ch=ALL-UNNAMED" \
     "$JAR" \
     --taskId "$TASK_ID" \
     --indexType "$INDEX_TYPE" \

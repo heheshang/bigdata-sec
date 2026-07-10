@@ -45,8 +45,9 @@ public class EvidenceBundleCompressor {
         long rawSize = records.stream()
             .mapToLong(r -> r.toString().length())
             .sum();
+        EvidenceFieldFilter estimateFilter = this.filter;
         long filteredSize = records.stream()
-            .map(filter::filter)
+            .map(estimateFilter::filter)
             .mapToLong(r -> r.toString().length())
             .sum();
         return rawSize > 0 ? (rawSize / filteredSize) : 1;

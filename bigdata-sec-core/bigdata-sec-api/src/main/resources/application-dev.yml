@@ -1,8 +1,8 @@
 spring:
   datasource:
     url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/bigdata_sec}
-    username: ${POSTGRES_USER:secuser}
-    password: ${POSTGRES_PASSWORD:secpass}
+    username: ${POSTGRES_USER:postgres}
+    password: ${POSTGRES_PASSWORD:postgres}
 
 spark:
   master: local[*]

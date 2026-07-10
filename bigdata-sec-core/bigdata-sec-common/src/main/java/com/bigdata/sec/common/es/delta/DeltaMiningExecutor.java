@@ -9,6 +9,7 @@ import co.elastic.clients.elasticsearch.core.search.Hit;
 import co.elastic.clients.json.JsonData;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -22,6 +23,7 @@ import java.util.concurrent.*;
 public class DeltaMiningExecutor {
 
     private static final Time PIT_KEEP_ALIVE = Time.of(t -> t.time("5m"));
+    private static final int MAX_EMPTY_PAGE_RETRIES = 3;
 
     private final ExecutorService threadPool = new ThreadPoolExecutor(
         4, 8, 60L, TimeUnit.SECONDS,
@@ -46,6 +48,19 @@ public class DeltaMiningExecutor {
         this.esClient = esClient;
     }
 
+    @PreDestroy
+    public void shutdown() {
+        threadPool.shutdown();
+        try {
+            if (!threadPool.awaitTermination(5, TimeUnit.SECONDS)) {
+                threadPool.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            threadPool.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+    }
+
     public List<Object> executeDeltaMine(String index, Long taskConfigId, Long taskExecutionId) {
         return circuitBreaker.executeSupplier(() -> {
             try {
@@ -60,6 +75,7 @@ public class DeltaMiningExecutor {
                     List<Object> allHits = new ArrayList<>();
                     List<FieldValue> searchAfter = null;
                     JsonData sinceJson = JsonData.of(since.toString());
+                    int emptyPages = 0;
 
                     while (true) {
                         SearchRequest.Builder reqBuilder = new SearchRequest.Builder()
@@ -74,7 +90,12 @@ public class DeltaMiningExecutor {
 
                         SearchResponse<Object> resp = esClient.search(reqBuilder.build(), Object.class);
                         List<Hit<Object>> hits = resp.hits().hits();
-                        if (hits.isEmpty()) break;
+                        if (hits.isEmpty()) {
+                            emptyPages++;
+                            if (emptyPages >= MAX_EMPTY_PAGE_RETRIES) break;
+                            continue;
+                        }
+                        emptyPages = 0;
 
                         allHits.addAll(hits.stream().map(Hit::source).toList());
                         searchAfter = hits.get(hits.size() - 1).sort();

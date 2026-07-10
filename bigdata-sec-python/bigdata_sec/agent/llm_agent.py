@@ -1,10 +1,17 @@
 import logging
 import time
 import re
-from typing import Optional
 from bigdata_sec.agent.models import StructuredInput
 
 logger = logging.getLogger(__name__)
+
+ANALYSIS_SECTIONS = [
+    "THREAT_SUMMARY",
+    "ATTACK_CHAIN",
+    "RISK_ASSESSMENT",
+    "AFFECTED_ASSETS",
+    "RECOMMENDATIONS",
+]
 
 
 class LLMAgent:
@@ -32,6 +39,7 @@ class LLMAgent:
                 response = self.client.messages.create(
                     model=self.model,
                     max_tokens=4096,
+                    timeout=120,
                     messages=[{"role": "user", "content": prompt}]
                 )
                 return self._parse_response(response.content[0].text)
@@ -55,11 +63,21 @@ class LLMAgent:
         }
 
     def _build_prompt(self, input_data: StructuredInput) -> str:
+        shown = input_data.events[:50]
         events_str = "\n".join(
             f"- [{e.timestamp}] {e.device_id} | {e.event_type} | "
             f"risk={e.risk_level} | src={e.src_ip} dst={e.dst_ip} user={e.user_name}"
-            for e in input_data.events[:50]
+            for e in shown
         )
+
+        trunc_warning = ""
+        if input_data.total_events > len(shown):
+            trunc_warning = (
+                f"\n\nNOTE: Only {len(shown)} of {input_data.total_events} total events "
+                f"are shown above due to length constraints. The analysis should be "
+                f"based on this representative sample."
+            )
+
         return f"""You are a SOC security analyst. Analyze the following security events.
 
 Task ID: {input_data.task_id}
@@ -68,7 +86,7 @@ Time Range: {input_data.time_range[0]} to {input_data.time_range[1]}
 Total Events: {input_data.total_events}
 
 Events:
-{events_str}
+{events_str}{trunc_warning}
 
 Provide:
 1. THREAT_SUMMARY: Brief overview of detected threats
@@ -79,10 +97,17 @@ Provide:
 
     def _parse_response(self, text: str) -> dict:
         result = {}
-        sections = re.split(r'\n\d\.\s+', text)
-        labels = ["THREAT_SUMMARY", "ATTACK_CHAIN", "RISK_ASSESSMENT",
-                   "AFFECTED_ASSETS", "RECOMMENDATIONS"]
-        for i, label in enumerate(labels):
-            if i + 1 < len(sections):
-                result[label] = sections[i + 1].strip()
+        for label in ANALYSIS_SECTIONS:
+            pattern = re.compile(
+                rf"(?:^|\n)\s*{re.escape(label)}\s*:?\s*(.*?)(?=\n\s*(?:{'|'.join(re.escape(s) for s in ANALYSIS_SECTIONS)})\s*:|\Z)",
+                re.DOTALL | re.IGNORECASE
+            )
+            match = pattern.search(text)
+            if match:
+                result[label] = match.group(1).strip()
+
+        missing = [s for s in ANALYSIS_SECTIONS if s not in result]
+        if missing:
+            logger.warning(f"LLM response missing sections: {missing}")
+
         return result

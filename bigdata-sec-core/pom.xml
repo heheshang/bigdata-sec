@@ -15,7 +15,6 @@
         <module>bigdata-sec-common</module>
         <module>bigdata-sec-dal</module>
         <module>bigdata-sec-service</module>
-        <module>bigdata-sec-worker</module>
     </modules>
     <dependencyManagement>
         <dependencies>

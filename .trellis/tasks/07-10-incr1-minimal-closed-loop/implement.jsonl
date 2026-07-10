@@ -1,0 +1,5 @@
+{"file": "docs/ARCHITECTURE.md", "reason": "五层架构总览，理解各层边界与数据流合约"}
+{"file": "docs/DATA_FLOW.md", "reason": "端到端任务流程、delta 挖掘、AI 研判的数据流转细节"}
+{"file": ".trellis/tasks/07-10-incr1-minimal-closed-loop/prd.md", "reason": "Incr1 需求与验收标准"}
+{"file": ".trellis/tasks/07-10-incr1-minimal-closed-loop/design.md", "reason": "Incr1 技术设计 — 架构、模块、合约、数据流"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "跨层数据流思考指南 — Incr1 涉及 Java/Scala/Python/Airflow 四层"}

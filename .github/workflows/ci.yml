@@ -1,0 +1,105 @@
+# Incr1 — Basic CI Pipeline
+# Triggers: push to main, pull_request to main
+# Jobs: Java compile+test, Python lint+test, E2E smoke (placeholder)
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  JAVA_VERSION: "17"
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  java:
+    name: Java Compile & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+          cache: maven
+
+      - name: Compile bigdata-sec-core
+        run: mvn clean compile -pl bigdata-sec-core -am --no-transfer-progress
+        working-directory: ./
+
+      - name: Test bigdata-sec-core
+        run: mvn test -pl bigdata-sec-core -am --no-transfer-progress
+        working-directory: ./
+
+  python:
+    name: Python Lint & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e bigdata-sec-python
+          pip install flake8 pytest
+
+      - name: Lint with flake8
+        run: flake8 bigdata_sec/ --count --select=E9,F63,F7,F82 --show-source --statistics
+        working-directory: bigdata-sec-python
+
+      - name: Test with pytest
+        run: python -m pytest tests/ -v --tb=short
+        working-directory: bigdata-sec-python
+
+  e2e-smoke:
+    name: E2E Smoke Test (placeholder)
+    needs: [java, python]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: temurin
+          cache: maven
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e bigdata-sec-python
+          mvn clean compile -pl bigdata-sec-core -am --no-transfer-progress
+
+      - name: E2E Smoke — placeholder
+        run: |
+          echo "E2E smoke — requires docker services (PG, ES, Airflow)"
+          echo "Skipped in CI until Docker-based integration test environment is available."
+          python -c "
+          import json, sys
+          print('E2E smoke check: python modules importable')
+          from bigdata_sec.report.report_generator import ReportGenerator
+          from bigdata_sec.agent.models import SecurityEvent, StructuredInput
+          print('All core Python modules importable — smoke check passed')
+          "

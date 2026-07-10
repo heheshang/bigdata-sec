@@ -1,0 +1,82 @@
+graph TB
+    subgraph USER["用户层"]
+        U1["安全运营人员"]
+        U2["外部系统<br/>REST API 调用"]
+    end
+
+    subgraph AI["AI 研判应用层<br/>bigdata-sec-python"]
+        A1["LLM Agent<br/>Claude API 3.5 Sonnet"]
+        A2["数据结构化<br/>Structurizer"]
+        A3["跨索引关联<br/>CrossIndexCorrelator"]
+        A4["报告生成<br/>ReportGenerator"]
+        A5["威胁规则引擎<br/>ThreatRuleEngine"]
+        A1 --> A2 --> A3 --> A4
+        A5 -.-> A2
+    end
+
+    subgraph BACKEND["后端服务调度层<br/>bigdata-sec-core"]
+        B1["REST API<br/>Spring Boot 3.2<br/>Port 8080"]
+        B2["异步任务编排<br/>TaskOrchestrator"]
+        B3["任务状态机<br/>PENDING→QUEUED→RUNNING→<br/>AI_PENDING→SUCCESS/FAILED"]
+        B4["超时监控<br/>TaskTimeoutWatcher"]
+        B5["Spark/YARN Kill<br/>SparkJobKiller"]
+        B6["幂等性拦截<br/>IdempotencyInterceptor"]
+        B7["Python 服务<br/>预处理·规则匹配"]
+        B1 --> B2
+        B2 --> B3
+        B3 --> B4
+        B3 --> B5
+        B1 --> B6
+        B7 -.-> B2
+    end
+
+    subgraph COMPUTE["大数据计算层<br/>bigdata-sec-spark"]
+        C1["Spark 3.5 on YARN<br/>local[*] / yarn"]
+        C2["Pipeline 编排器<br/>PipelineOrchestrator"]
+        C3["LogIngestStage<br/>JSON / Parquet 读取"]
+        C4["FieldNormalizeStage<br/>字段标准化映射"]
+        C5["RuleMatchStage<br/>风险过滤"]
+        C6["零行检测<br/>D4: AbortOnZeroRows"]
+        C1 --> C2
+        C2 --> C3 --> C4 --> C5
+        C5 --> C6
+    end
+
+    subgraph STORAGE["检索存储层"]
+        D1["Elasticsearch 8.11<br/>Port 9200<br/>sec-host-* / sec-network-*<br/>sec-app-* / sec-audit-*"]
+        D2["差集增量挖掘<br/>DeltaMiningExecutor<br/>PIT + search_after"]
+        D3["证据压缩<br/>EvidenceBundleCompressor<br/>Parquet + Snappy"]
+        D4["HDFS 3.x<br/>按日期/任务/索引分层"]
+        D5["Circuit Breaker<br/>Resilience4j"]
+        D1 --> D2
+        D2 --> D3 --> D4
+        D5 -.-> D2
+    end
+
+    subgraph PERSIST["持久化数据层<br/>PostgreSQL 16"]
+        E1["task_config<br/>任务配置"]
+        E2["task_execution<br/>执行状态·游标"]
+        E3["analysis_report<br/>安全报告"]
+        E4["audit_log<br/>操作审计"]
+        E5["task_idempotency<br/>幂等性(TTL 24h)"]
+    end
+
+    subgraph MONITOR["可观测性"]
+        M1["Micrometer 指标<br/>sec.task.*"]
+        M2["Prometheus 2.45<br/>Port 9090"]
+        M3["Grafana 10.2<br/>Port 3000<br/>SOC Task Dashboard"]
+        M4["告警规则<br/>失败率 > 10%<br/>任务卡顿 2h+"]
+        M1 --> M2 --> M3
+        M2 --> M4
+    end
+
+    USER -->|"HTTP REST"| BACKEND
+    AI -->|"AI 研判请求"| BACKEND
+    BACKEND -->|"任务提交"| COMPUTE
+    BACKEND -->|"ES 增量挖掘"| STORAGE
+    COMPUTE -->|"结果写入"| STORAGE
+    COMPUTE -->|"状态回写"| PERSIST
+    BACKEND -->|"状态持久化"| PERSIST
+    STORAGE -->|"查询检索"| COMPUTE
+    STORAGE -->|"证据读取"| AI
+    BACKEND -.->|"指标上报"| MONITOR

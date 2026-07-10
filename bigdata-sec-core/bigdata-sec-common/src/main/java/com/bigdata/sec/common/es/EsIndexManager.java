@@ -5,6 +5,7 @@ import co.elastic.clients.elasticsearch._types.Time;
 import org.elasticsearch.client.Request;
 import org.elasticsearch.client.RestClient;
 
+import java.io.IOException;
 import java.io.InputStream;
 
 public class EsIndexManager {
@@ -17,16 +18,20 @@ public class EsIndexManager {
         this.lowClient = lowClient;
     }
 
-    public void applyIndexTemplate(String name, InputStream mappingJson) throws Exception {
-        Request req = new Request("PUT", "/_index_template/" + name);
-        req.setJsonEntity(new String(mappingJson.readAllBytes()));
-        lowClient.performRequest(req);
+    public void applyIndexTemplate(String name, InputStream mappingJson) throws IOException {
+        try (mappingJson) {
+            Request req = new Request("PUT", "/_index_template/" + name);
+            req.setJsonEntity(new String(mappingJson.readAllBytes()));
+            lowClient.performRequest(req);
+        }
     }
 
-    public void applyIlmPolicy(String name, InputStream policyJson) throws Exception {
-        Request req = new Request("PUT", "/_ilm/policy/" + name);
-        req.setJsonEntity(new String(policyJson.readAllBytes()));
-        lowClient.performRequest(req);
+    public void applyIlmPolicy(String name, InputStream policyJson) throws IOException {
+        try (policyJson) {
+            Request req = new Request("PUT", "/_ilm/policy/" + name);
+            req.setJsonEntity(new String(policyJson.readAllBytes()));
+            lowClient.performRequest(req);
+        }
     }
 
     public void bootstrapIndex(String alias) throws Exception {

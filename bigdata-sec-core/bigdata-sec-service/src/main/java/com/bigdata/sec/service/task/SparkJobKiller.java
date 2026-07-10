@@ -13,8 +13,14 @@ public class SparkJobKiller {
 
     private static final Logger log = LoggerFactory.getLogger(SparkJobKiller.class);
 
+    private final RestTemplate restTemplate;
+
     @Value("${yarn.resource-manager.url:}")
     private String rmUrl;
+
+    public SparkJobKiller(RestTemplate restTemplate) {
+        this.restTemplate = restTemplate;
+    }
 
     public void killByAppId(String appId) {
         if (appId == null || appId.isBlank()) return;
@@ -26,11 +32,10 @@ public class SparkJobKiller {
         }
 
         try {
-            RestTemplate rest = new RestTemplate();
             HttpHeaders headers = new HttpHeaders();
             headers.set("Content-Type", "application/json");
             HttpEntity<String> req = new HttpEntity<>("{\"state\": \"KILLED\"}", headers);
-            rest.put(rmUrl + "/ws/v1/cluster/apps/" + appId + "/state", req);
+            restTemplate.put(rmUrl + "/ws/v1/cluster/apps/" + appId + "/state", req);
             log.info("Successfully killed YARN application: {}", appId);
         } catch (Exception e) {
             log.error("Failed to kill YARN application {}: {}", appId, e.getMessage());

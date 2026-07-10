@@ -1,28 +1,46 @@
 package com.bigdata.sec.api.controller;
 
-import com.bigdata.sec.api.dto.CreateTaskRequest;
-import com.bigdata.sec.api.dto.TaskVO;
+import com.bigdata.sec.service.dto.CreateTaskRequest;
+import com.bigdata.sec.service.dto.TaskVO;
+import com.bigdata.sec.service.task.TaskConfigService;
+import com.bigdata.sec.service.task.TaskOrchestrator;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @RestController
 @RequestMapping("/api/v1/tasks")
 public class TaskController {
 
-    private final com.bigdata.sec.service.task.TaskOrchestrator orchestrator;
+    private final TaskOrchestrator orchestrator;
+    private final TaskConfigService taskConfigService;
+    private final JdbcTemplate jdbc;
 
-    public TaskController(com.bigdata.sec.service.task.TaskOrchestrator orchestrator) {
+    public TaskController(TaskOrchestrator orchestrator, TaskConfigService taskConfigService, JdbcTemplate jdbc) {
         this.orchestrator = orchestrator;
+        this.taskConfigService = taskConfigService;
+        this.jdbc = jdbc;
     }
 
     @PostMapping
-    public ResponseEntity<Long> createTask(
-            @RequestBody CreateTaskRequest req,
+    public ResponseEntity<Map<String, Object>> createTask(
+            @Valid @RequestBody CreateTaskRequest req,
             @RequestHeader("Idempotency-Key") Optional<String> idempotencyKey) {
-        return ResponseEntity.ok(1L);
+        String createdBy = "system";
+        Long id = taskConfigService.createTask(req, createdBy);
+
+        idempotencyKey.ifPresent(key ->
+            jdbc.update("UPDATE task_idempotency SET task_config_id = ? WHERE idempotency_key = ? AND task_config_id = -1",
+                id, key));
+
+        return ResponseEntity.ok(Map.of("id", id));
     }
 
     @PostMapping("/{id}/start")
@@ -33,18 +51,29 @@ public class TaskController {
 
     @PostMapping("/{id}/cancel")
     public ResponseEntity<Void> cancelTask(@PathVariable Long id) {
+        List<Map<String, Object>> executions = taskConfigService.getExecutionsByTaskConfigId(id);
+        for (Map<String, Object> exec : executions) {
+            String status = (String) exec.get("status");
+            if ("RUNNING".equals(status) || "QUEUED".equals(status)) {
+                Long execId = ((Number) exec.get("id")).longValue();
+                String pipelineId = (String) exec.get("pipeline_id");
+                orchestrator.cancelTask(execId, pipelineId);
+            }
+        }
         return ResponseEntity.ok().build();
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<TaskVO> getTask(@PathVariable Long id) {
-        return ResponseEntity.ok(new TaskVO(id, "stub", "SPARK_MINING", "PENDING", null));
+        TaskVO task = taskConfigService.getTaskById(id);
+        if (task == null) return ResponseEntity.notFound().build();
+        return ResponseEntity.ok(task);
     }
 
     @GetMapping
     public ResponseEntity<Page<TaskVO>> listTasks(
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(Page.empty());
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) int size) {
+        return ResponseEntity.ok(taskConfigService.listTasks(page, size));
     }
 }

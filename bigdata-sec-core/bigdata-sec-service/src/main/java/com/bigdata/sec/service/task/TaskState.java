@@ -21,7 +21,4 @@ public enum TaskState {
         return TRANSITIONS.getOrDefault(this, Set.of()).contains(target);
     }
 
-    public static TaskState fromString(String s) {
-        return valueOf(s.toUpperCase());
-    }
 }

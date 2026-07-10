@@ -1,0 +1,4 @@
+{"file": ".trellis/tasks/07-10-incr1-minimal-closed-loop/prd.md", "reason": "验收标准 — 检查每个 AC 是否满足"}
+{"file": ".trellis/tasks/07-10-incr1-minimal-closed-loop/design.md", "reason": "设计合约 — 检查实现是否符合设计"}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "跨层检查 — Incr1 覆盖四层，检查数据流一致性"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "代码复用检查 — 避免重复实现已有能力的组件"}

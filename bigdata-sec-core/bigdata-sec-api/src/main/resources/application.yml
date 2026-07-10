@@ -6,8 +6,8 @@ spring:
     name: bigdata-sec-api
   datasource:
     url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/bigdata_sec}
-    username: ${POSTGRES_USER:secops}
-    password: ${POSTGRES_PASSWORD:secops123}
+    username: ${POSTGRES_USER:postgres}
+    password: ${POSTGRES_PASSWORD:postgres}
   flyway:
     enabled: true
     locations: classpath:db/migration
@@ -16,7 +16,16 @@ elasticsearch:
   hosts: ${ES_HOSTS:http://localhost:9200}
 
 task:
-  async:
-    core-pool-size: 4
-    max-pool-size: 8
-    queue-capacity: 100
+  evidence:
+    output-dir: /tmp/sec/evidence
+
+airflow:
+  base-url: ${AIRFLOW_BASE_URL:http://localhost:8081}
+  username: ${AIRFLOW_USERNAME:airflow}
+  password: ${AIRFLOW_PASSWORD:airflow}
+  callback:
+    secret: ${AIRFLOW_CALLBACK_SECRET:default-dev-secret-change-in-production}
+
+hdfs:
+  bundles:
+    base-path: ${HDFS_BUNDLES_BASE_PATH:/tmp/hdfs_data/bundles}

@@ -9,8 +9,9 @@
       "index.lifecycle.rollover_alias": "sec-app"
     },
     "mappings": {
+      "dynamic": "strict",
       "properties": {
-        "@timestamp":       { "type": "date" },
+        "@timestamp":       { "type": "date", "format": "strict_date_optional_time||epoch_millis" },
         "device_id":        { "type": "keyword" },
         "event_type":       { "type": "keyword" },
         "risk_level":       { "type": "keyword" },

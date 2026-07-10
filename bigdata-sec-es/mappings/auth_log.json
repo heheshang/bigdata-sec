@@ -1,0 +1,29 @@
+{
+  "index_patterns": ["sec-auth-*"],
+  "template": {
+    "settings": {
+      "number_of_shards": 3,
+      "number_of_replicas": 1,
+      "refresh_interval": "30s",
+      "index.lifecycle.name": "security-lifecycle",
+      "index.lifecycle.rollover_alias": "sec-auth"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "@timestamp":     { "type": "date", "format": "strict_date_optional_time||epoch_millis" },
+        "event.type":     { "type": "keyword" },
+        "source.ip":      { "type": "ip" },
+        "destination.ip": { "type": "ip" },
+        "host.name":      { "type": "keyword" },
+        "message":        { "type": "text" },
+        "auth.action":    { "type": "keyword" },
+        "auth.user":      { "type": "keyword" },
+        "auth.method":    { "type": "keyword" },
+        "auth.result":    { "type": "keyword" },
+        "auth.mfa_type":  { "type": "keyword" },
+        "auth.session_id":{ "type": "keyword" }
+      }
+    }
+  }
+}

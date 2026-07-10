@@ -1,6 +1,7 @@
 package com.bigdata.sec.service.task;
 
 import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -30,6 +31,20 @@ public class TaskTimeoutWatcher {
         log.info("TaskTimeoutWatcher started — checking every 5 minutes");
     }
 
+    @PreDestroy
+    public void shutdown() {
+        scheduler.shutdown();
+        try {
+            if (!scheduler.awaitTermination(5, TimeUnit.SECONDS)) {
+                scheduler.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            scheduler.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+        log.info("TaskTimeoutWatcher shut down");
+    }
+
     public void checkTimeouts() {
         Instant runningDeadline = Instant.now().minus(RUNNING_TIMEOUT);
         Instant aiDeadline = Instant.now().minus(AI_PENDING_TIMEOUT);
@@ -42,7 +57,7 @@ public class TaskTimeoutWatcher {
 
         int aiTimedOut = jdbc.update(
             "UPDATE task_execution SET status = 'FAILED', error_message = 'Timed out in AI_PENDING state', " +
-            "finished_at = now() WHERE status = 'AI_PENDING' AND started_at < ?",
+            "finished_at = now() WHERE status = 'AI_PENDING' AND status_changed_at < ?",
             aiDeadline);
         if (aiTimedOut > 0) log.warn("Timed out {} AI_PENDING tasks", aiTimedOut);
     }

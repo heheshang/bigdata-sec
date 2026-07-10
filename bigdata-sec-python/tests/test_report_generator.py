@@ -47,6 +47,7 @@ class TestReportGenerator:
             "affected_assets": "srv01",
             "evidence_count": 100,
             "recommendations": "Fix it",
+            "cross_index_evidence_chain": [],
         }
         md = gen.to_markdown(report)
         assert "# Test Report" in md
@@ -54,6 +55,44 @@ class TestReportGenerator:
         assert "Threat found" in md
         assert "Fix it" in md
         assert "100" in md
+        # Cross-index section should be absent when chain is empty
+        assert "跨索引证据链" not in md
+
+    def test_to_markdown_with_cross_index_chain(self):
+        gen = ReportGenerator()
+        report = {
+            "title": "Cross-Index Report",
+            "generated_at": "2024-01-15T12:00:00Z",
+            "task_id": 2,
+            "summary": "Cross-index threat detected",
+            "attack_chain": "A -> B -> C",
+            "risk_assessment": "CRITICAL",
+            "affected_assets": "srv01, fw01",
+            "evidence_count": 250,
+            "recommendations": "Block and investigate",
+            "cross_index_evidence_chain": [
+                {
+                    "entity": "10.1.2.3",
+                    "indices": ["sec-host-*", "sec-network-*"],
+                    "event_count": 12,
+                    "correlation": "同一IP在主机和网络索引中同时出现",
+                },
+                {
+                    "entity": "srv01",
+                    "indices": ["sec-app-*"],
+                    "event_count": 5,
+                    "correlation": "仅在应用索引中出现",
+                },
+            ],
+        }
+        md = gen.to_markdown(report)
+        assert "# Cross-Index Report" in md
+        assert "跨索引证据链" in md
+        assert "10.1.2.3" in md
+        assert "sec-host-*" in md
+        assert "sec-network-*" in md
+        assert "srv01" in md
+        assert "sec-app-*" in md
 
     def test_to_json(self):
         gen = ReportGenerator()
@@ -61,3 +100,54 @@ class TestReportGenerator:
         js = gen.to_json(report)
         assert '"title"' in js
         assert '"task_id"' in js
+
+    def test_build_report_with_bundles(self):
+        gen = ReportGenerator()
+        bundles = [
+            {
+                "entity": {"type": "ip", "value": "10.1.2.3"},
+                "source_index": "sec-host-*",
+                "statistics": {"event_count": 10},
+                "timeline": [{"ts": "2026-07-10T10:00:00Z", "event_type": "LOGIN"}],
+            },
+            {
+                "entity": {"type": "ip", "value": "10.1.2.3"},
+                "source_index": "sec-network-*",
+                "statistics": {"event_count": 5},
+                "timeline": [{"ts": "2026-07-10T10:01:00Z", "event_type": "CONNECT"}],
+            },
+            {
+                "entity": {"type": "hostname", "value": "srv01"},
+                "source_index": "sec-app-*",
+                "statistics": {"event_count": 3},
+                "timeline": [{"ts": "2026-07-10T10:02:00Z", "event_type": "HTTP"}],
+            },
+        ]
+        task_info = {"task_id": 42, "task_name": "Hunt-001"}
+
+        report = gen.build_report(bundles, task_info)
+
+        assert report["title"] == "Security Analysis Report — Hunt-001"
+        assert report["task_id"] == 42
+        assert "cross_index_evidence_chain" in report
+        assert len(report["cross_index_evidence_chain"]) == 2
+
+        # Sorted by event_count descending (15 before 3)
+        assert report["cross_index_evidence_chain"][0]["entity"] == "10.1.2.3"
+        assert report["cross_index_evidence_chain"][0]["indices"] == [
+            "sec-host-*", "sec-network-*"
+        ]
+        assert report["cross_index_evidence_chain"][0]["event_count"] == 15
+
+        assert report["cross_index_evidence_chain"][1]["entity"] == "srv01"
+        assert report["cross_index_evidence_chain"][1]["indices"] == ["sec-app-*"]
+        assert report["cross_index_evidence_chain"][1]["event_count"] == 3
+
+        # evidence_count should be derived from bundles
+        assert report["evidence_count"] == 18
+
+    def test_build_report_no_bundles(self):
+        gen = ReportGenerator()
+        report = gen.build_report([], {"task_id": 1, "task_name": "Empty"})
+        assert report["cross_index_evidence_chain"] == []
+        assert report["evidence_count"] == 0
