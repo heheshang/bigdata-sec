@@ -50,6 +50,7 @@ class ReportGenerator:
 
         cross_chain = self._build_cross_index_chain(bundles)
         report["cross_index_evidence_chain"] = cross_chain
+        report["high_risk_entities"] = self._extract_high_risk_entities(cross_chain)
 
         # Derive evidence count from bundles if not explicit in task_info
         if "evidence_count" not in task_info and bundles:
@@ -118,6 +119,36 @@ class ReportGenerator:
         # Sort by event_count descending so most active entities appear first
         chain.sort(key=lambda x: x["event_count"], reverse=True)
         return chain
+
+    @staticmethod
+    def _looks_like_ip(value: str) -> bool:
+        parts = value.split(".")
+        return len(parts) == 4 and all(p.isdigit() for p in parts)
+
+    def _extract_high_risk_entities(self, cross_chain: list, top_n: int = 5) -> list:
+        eligible = [e for e in cross_chain if len(e.get("indices", [])) >= 1]
+        eligible.sort(
+            key=lambda e: (
+                len(e.get("indices", [])) >= 2,
+                self._looks_like_ip(e.get("entity", "")),
+                e.get("event_count", 0),
+            ),
+            reverse=True,
+        )
+        top = eligible[:top_n]
+        return [
+            {
+                "type": (
+                    e["entity_type"]
+                    if "entity_type" in e
+                    else ("ip" if self._looks_like_ip(e.get("entity", "")) else "unknown")
+                ),
+                "value": e.get("entity", ""),
+                "event_count": e.get("event_count", 0),
+                "indices_seen": e.get("indices", []),
+            }
+            for e in top
+        ]
 
     @staticmethod
     def _generate_correlation_text(

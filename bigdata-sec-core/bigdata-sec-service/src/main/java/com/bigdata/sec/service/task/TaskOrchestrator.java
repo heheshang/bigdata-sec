@@ -15,15 +15,18 @@ import org.springframework.stereotype.Service;
 import java.nio.file.Paths;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
 
 @Service
 public class TaskOrchestrator {
 
     private static final Logger log = LoggerFactory.getLogger(TaskOrchestrator.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final int MAX_DRILL_DOWN_DEPTH = 1;
     private final JdbcTemplate jdbc;
     private final SparkJobKiller sparkJobKiller;
     private final DeltaMiningExecutor miningExecutor;
@@ -98,6 +101,8 @@ public class TaskOrchestrator {
                 MAPPER.writeValueAsString(analysis)
             );
 
+            triggerDrillDown(taskConfigId, executionId, analysis, taskType, threatLevel);
+
             if (requiresReview) {
                 jdbc.update("UPDATE task_execution SET status = 'PENDING_MANUAL_REVIEW', " +
                     "status_changed_at = now() WHERE id = ?", executionId);
@@ -142,6 +147,94 @@ public class TaskOrchestrator {
             case "auth" -> "sec-auth-*";
             default -> throw new IllegalArgumentException("Unknown task type: " + taskType);
         };
+    }
+
+    private void triggerDrillDown(Long taskConfigId, Long parentExecutionId,
+                                   Map<String, Object> analysis, String taskType, String threatLevel) {
+        try {
+            List<DeltaMiningExecutor.EntityFilter> entities = extractEntitiesFromAnalysis(analysis);
+            if (entities.isEmpty()) {
+                log.debug("No high-risk entities found, skipping drill-down for task {}", taskConfigId);
+                return;
+            }
+            if (!"HIGH".equals(threatLevel) && !"CRITICAL".equals(threatLevel)) {
+                log.debug("Threat level {} below HIGH threshold, skipping drill-down for task {}",
+                    threatLevel, taskConfigId);
+                return;
+            }
+
+            int miningDepth = 0;
+            if (miningDepth >= MAX_DRILL_DOWN_DEPTH) return;
+
+            Long childExecutionId = taskConfigService.createChildExecution(
+                parentExecutionId, taskConfigId, miningDepth + 1);
+            log.info("Created drill-down execution {} (depth={}) for parent {}", childExecutionId, miningDepth + 1, parentExecutionId);
+
+            List<Map<String, Object>> drillEvents = miningExecutor.executeEntityMine(
+                childExecutionId, entities, null, null);
+            if (drillEvents.isEmpty()) {
+                log.info("No drill-down events found for execution {}, marking SUCCESS", childExecutionId);
+                jdbc.update("UPDATE task_execution SET status = 'SUCCESS', finished_at = now() WHERE id = ?",
+                    childExecutionId);
+                return;
+            }
+
+            Map<String, Object> drillReport = runDrillPipeline(childExecutionId, drillEvents, taskType);
+            taskConfigService.appendDrillDownReport(parentExecutionId, drillReport);
+
+            jdbc.update("UPDATE task_execution SET status = 'SUCCESS', finished_at = now() WHERE id = ?",
+                childExecutionId);
+            log.info("Drill-down completed for parent execution {}, child {}", parentExecutionId, childExecutionId);
+        } catch (Exception e) {
+            log.error("Drill-down failed for execution {}: {}", parentExecutionId, e.getMessage());
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<DeltaMiningExecutor.EntityFilter> extractEntitiesFromAnalysis(Map<String, Object> analysis) {
+        List<Map<String, Object>> rawEntities = (List<Map<String, Object>>) analysis.get("high_risk_entities");
+        if (rawEntities == null || rawEntities.isEmpty()) return List.of();
+
+        return rawEntities.stream()
+            .map(e -> new DeltaMiningExecutor.EntityFilter(
+                (String) e.get("type"),
+                (String) e.get("value"),
+                ((Number) e.getOrDefault("event_count", 0)).intValue(),
+                (List<String>) e.get("indices_seen")
+            ))
+            .collect(Collectors.toList());
+    }
+
+    private Map<String, Object> runDrillPipeline(Long execId, List<Map<String, Object>> events, String taskType) {
+        try {
+            EvidenceBundleCompressor compressor = new EvidenceBundleCompressor(evidenceFilter);
+            String evidencePath = compressor.compressToJsonLines(
+                events, Paths.get(evidenceOutputDir), String.valueOf(execId), taskType + "_drill");
+
+            Map<String, Object> analysis = pythonAgent.analyze(
+                execId, taskType, Paths.get(evidencePath), events.size());
+
+            Map<String, Object> report = new LinkedHashMap<>();
+            report.put("title", "Drill-down Analysis — Entity Deep Dive");
+            report.put("generated_at", Instant.now().toString());
+            report.put("summary", analysis.getOrDefault("THREAT_SUMMARY", ""));
+            report.put("attack_chain", analysis.getOrDefault("ATTACK_CHAIN", ""));
+            report.put("risk_assessment", analysis.getOrDefault("RISK_ASSESSMENT", ""));
+            report.put("affected_assets", analysis.getOrDefault("AFFECTED_ASSETS", ""));
+            report.put("recommendations", analysis.getOrDefault("RECOMMENDATIONS", ""));
+            report.put("evidence_count", events.size());
+            report.put("llm_fallback", analysis.getOrDefault("fallback", false));
+            report.put("requires_manual_review", analysis.getOrDefault("requires_manual_review", false));
+            return report;
+        } catch (Exception e) {
+            log.error("Drill-down pipeline failed for execution {}", execId, e);
+            Map<String, Object> fallback = new LinkedHashMap<>();
+            fallback.put("title", "Drill-down Analysis (failed)");
+            fallback.put("summary", "Analysis pipeline failed: " + e.getMessage());
+            fallback.put("risk_assessment", "UNKNOWN");
+            fallback.put("evidence_count", events.size());
+            return fallback;
+        }
     }
 
     public void cancelTask(Long taskExecutionId, String pipelineId) {

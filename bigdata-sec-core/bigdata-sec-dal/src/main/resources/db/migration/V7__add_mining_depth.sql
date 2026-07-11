@@ -1,0 +1,1 @@
+ALTER TABLE task_execution ADD COLUMN IF NOT EXISTS mining_depth INTEGER DEFAULT 0;

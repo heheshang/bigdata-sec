@@ -2,6 +2,7 @@ package com.bigdata.sec.service.task;
 
 import com.bigdata.sec.service.dto.CreateTaskRequest;
 import com.bigdata.sec.service.dto.TaskVO;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -19,6 +20,7 @@ import java.util.Map;
 @Service
 public class TaskConfigService {
 
+    private static final ObjectMapper MAPPER = new ObjectMapper();
     private final JdbcTemplate jdbc;
 
     public TaskConfigService(JdbcTemplate jdbc) {
@@ -94,6 +96,27 @@ public class TaskConfigService {
         jdbc.update(
             "INSERT INTO analysis_report (task_execution_id, report_type, title, summary, threat_level, evidence_path, raw_result, created_at) VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, now())",
             taskExecutionId, reportType, title, summary, threatLevel, evidencePath, rawResult);
+    }
+
+    public Long createChildExecution(Long parentExecutionId, Long taskConfigId, int miningDepth) {
+        return jdbc.queryForObject(
+            "INSERT INTO task_execution (task_config_id, status, mining_depth, started_at, created_at) " +
+            "VALUES (?, 'DRILL_DOWN', ?, now(), now()) RETURNING id",
+            Long.class, taskConfigId, miningDepth);
+    }
+
+    public void appendDrillDownReport(Long taskExecutionId, Map<String, Object> drillReport) {
+        try {
+            String drillJson = MAPPER.writeValueAsString(drillReport);
+            jdbc.update(
+                "UPDATE analysis_report SET raw_result = jsonb_set(" +
+                "  COALESCE(raw_result, '{}'::jsonb), '{drill_down_reports}', " +
+                "  COALESCE(raw_result->'drill_down_reports', '[]'::jsonb) || ?::jsonb" +
+                ") WHERE task_execution_id = ?",
+                drillJson, taskExecutionId);
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to append drill-down report for execution " + taskExecutionId, e);
+        }
     }
 
     public Map<String, Object> getReportById(Long id) {

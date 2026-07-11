@@ -151,3 +151,71 @@ class TestReportGenerator:
         report = gen.build_report([], {"task_id": 1, "task_name": "Empty"})
         assert report["cross_index_evidence_chain"] == []
         assert report["evidence_count"] == 0
+        assert report["high_risk_entities"] == []
+
+    def test_high_risk_entities_multi_index_first(self):
+        gen = ReportGenerator()
+        cross_chain = [
+            {"entity": "10.0.0.1", "indices": ["idx-a", "idx-b"], "event_count": 20, "correlation": ""},
+            {"entity": "10.0.0.2", "indices": ["idx-a"], "event_count": 50, "correlation": ""},
+            {"entity": "srv01", "indices": ["idx-a", "idx-b", "idx-c"], "event_count": 10, "correlation": ""},
+            {"entity": "user1", "indices": ["idx-a"], "event_count": 5, "correlation": ""},
+        ]
+        result = gen._extract_high_risk_entities(cross_chain, top_n=5)
+        assert len(result) == 4
+        assert result[0]["value"] == "10.0.0.1"
+        assert result[1]["value"] == "srv01"
+        assert result[2]["value"] == "10.0.0.2"
+        assert result[3]["value"] == "user1"
+        assert result[0]["type"] == "ip"
+        assert result[1]["type"] == "unknown"
+        assert result[0]["indices_seen"] == ["idx-a", "idx-b"]
+
+    def test_high_risk_entities_top_n(self):
+        gen = ReportGenerator()
+        cross_chain = [
+            {"entity": "10.0.0.1", "indices": ["idx-a", "idx-b"], "event_count": 20, "correlation": ""},
+            {"entity": "10.0.0.2", "indices": ["idx-a", "idx-b"], "event_count": 15, "correlation": ""},
+            {"entity": "10.0.0.3", "indices": ["idx-a"], "event_count": 10, "correlation": ""},
+        ]
+        result = gen._extract_high_risk_entities(cross_chain, top_n=2)
+        assert len(result) == 2
+        assert result[0]["value"] == "10.0.0.1"
+        assert result[1]["value"] == "10.0.0.2"
+
+    def test_high_risk_entities_empty(self):
+        gen = ReportGenerator()
+        result = gen._extract_high_risk_entities([], top_n=5)
+        assert result == []
+
+    def test_build_report_includes_high_risk_entities(self):
+        gen = ReportGenerator()
+        bundles = [
+            {
+                "entity": {"type": "ip", "value": "10.1.2.3"},
+                "source_index": "sec-host-*",
+                "statistics": {"event_count": 10},
+                "timeline": [{"ts": "2026-07-10T10:00:00Z", "event_type": "LOGIN"}],
+            },
+            {
+                "entity": {"type": "ip", "value": "10.1.2.3"},
+                "source_index": "sec-network-*",
+                "statistics": {"event_count": 5},
+                "timeline": [{"ts": "2026-07-10T10:01:00Z", "event_type": "CONNECT"}],
+            },
+            {
+                "entity": {"type": "hostname", "value": "srv01"},
+                "source_index": "sec-app-*",
+                "statistics": {"event_count": 3},
+                "timeline": [{"ts": "2026-07-10T10:02:00Z", "event_type": "HTTP"}],
+            },
+        ]
+        task_info = {"task_id": 42, "task_name": "Hunt-001"}
+        report = gen.build_report(bundles, task_info)
+        assert "high_risk_entities" in report
+        assert len(report["high_risk_entities"]) == 2
+        assert report["high_risk_entities"][0]["value"] == "10.1.2.3"
+        assert report["high_risk_entities"][0]["event_count"] == 15
+        assert report["high_risk_entities"][0]["indices_seen"] == ["sec-host-*", "sec-network-*"]
+        assert report["high_risk_entities"][1]["value"] == "srv01"
+        assert report["high_risk_entities"][1]["event_count"] == 3

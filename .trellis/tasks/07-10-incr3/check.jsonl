@@ -1,0 +1,12 @@
+{"content": "Verify AC S1-A1: mapPartitions logic equivalence. Test: null fingerprint → retained. Known fingerprint → filtered. Unknown fingerprint → retained.", "type": "check"}
+{"content": "Verify AC S1-A2: benchmark --mode both outputs 2 rows (direct, batch) with throughput data.", "type": "check"}
+{"content": "Verify AC S1-A3: 304 Python tests pass. Run: cd bigdata-sec-python && python -m pytest tests/ -v -k 'not spark and not docker' | tail -5", "type": "check"}
+{"content": "Verify AC S1-A4: flake8 clean for mining + benchmark scripts.", "type": "check"}
+{"content": "Verify AC S2-A1: report_generator.generate() returns high_risk_entities with correct format [{type, value, event_count, indices_seen}].", "type": "check"}
+{"content": "Verify AC S2-A2: DeltaMiningExecutor.executeEntityMine() exists and accepts (Long taskId, List<EntityFilter> entities, String timeStart, String timeEnd, List<String> allIndices).", "type": "check"}
+{"content": "Verify AC S2-A3: TaskOrchestrator.executeTask() has drill-down trigger after createReport().", "type": "check"}
+{"content": "Verify AC S2-A4: mining_depth check in TaskOrchestrator prevents depth > 1.", "type": "check"}
+{"content": "Verify AC S2-A5: Drill-down report has same structure as primary report (title, summary, etc.).", "type": "check"}
+{"content": "Verify AC S2-A6: Primary report has drill_down_reports array in raw_result.", "type": "check"}
+{"content": "Verify DB migration V6 exists with ALTER TABLE task_execution ADD COLUMN mining_depth INTEGER DEFAULT 0.", "type": "check"}
+{"content": "Verify Java mvn compile passes after all changes.", "type": "check"}

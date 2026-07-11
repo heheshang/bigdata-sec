@@ -10,20 +10,58 @@ import co.elastic.clients.json.JsonData;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 import java.util.concurrent.*;
 
 @Component
 public class DeltaMiningExecutor {
 
+    private static final Logger log = LoggerFactory.getLogger(DeltaMiningExecutor.class);
     private static final Time PIT_KEEP_ALIVE = Time.of(t -> t.time("5m"));
     private static final int MAX_EMPTY_PAGE_RETRIES = 3;
+
+    private static final List<String> ALL_INDICES = List.of(
+        "sec-host-*", "sec-network-*", "sec-app-*", "sec-audit-*", "sec-auth-*",
+        "sec-dns-*", "sec-proxy-*", "sec-firewall-*", "sec-process-*", "sec-file-*",
+        "sec-registry-*", "sec-cloud-*", "sec-container-*", "sec-kubernetes-*",
+        "sec-threat-*", "sec-alert-*", "sec-vulnerability-*", "sec-email-*", "sec-dlp-*"
+    );
+
+    public static class EntityFilter {
+        private String type;
+        private String value;
+        private int eventCount;
+        private List<String> indicesSeen;
+
+        public EntityFilter() {}
+
+        public EntityFilter(String type, String value, int eventCount, List<String> indicesSeen) {
+            this.type = type;
+            this.value = value;
+            this.eventCount = eventCount;
+            this.indicesSeen = indicesSeen;
+        }
+
+        public String getType() { return type; }
+        public void setType(String type) { this.type = type; }
+        public String getValue() { return value; }
+        public void setValue(String value) { this.value = value; }
+        public int getEventCount() { return eventCount; }
+        public void setEventCount(int eventCount) { this.eventCount = eventCount; }
+        public List<String> getIndicesSeen() { return indicesSeen; }
+        public void setIndicesSeen(List<String> indicesSeen) { this.indicesSeen = indicesSeen; }
+    }
+
+    public static List<String> getAllIndices() {
+        return ALL_INDICES;
+    }
 
     private final ExecutorService threadPool = new ThreadPoolExecutor(
         4, 8, 60L, TimeUnit.SECONDS,
@@ -46,6 +84,102 @@ public class DeltaMiningExecutor {
     public DeltaMiningExecutor(DeltaMiningTracker tracker, ElasticsearchClient esClient) {
         this.tracker = tracker;
         this.esClient = esClient;
+    }
+
+    public List<Map<String, Object>> executeEntityMine(
+            Long taskId, List<EntityFilter> entities, String timeStart, String timeEnd) {
+        return circuitBreaker.executeSupplier(() -> {
+            try {
+                Set<String> fingerprints = new HashSet<>();
+                List<Map<String, Object>> merged = new ArrayList<>();
+
+                for (EntityFilter entity : entities) {
+                    for (String index : ALL_INDICES) {
+                        scanEntityIndex(taskId, entity, index, timeStart, timeEnd, fingerprints, merged);
+                    }
+                }
+
+                log.info("Entity mine for task {} returned {} deduplicated events across {} entities",
+                    taskId, merged.size(), entities.size());
+                return merged;
+            } catch (Exception e) {
+                throw new RuntimeException("Entity mining failed for task: " + taskId, e);
+            }
+        });
+    }
+
+    private void scanEntityIndex(Long taskId, EntityFilter entity, String index,
+                                  String timeStart, String timeEnd,
+                                  Set<String> fingerprints, List<Map<String, Object>> merged) {
+        final String pitId;
+        try {
+            pitId = esClient.openPointInTime(
+                OpenPointInTimeRequest.of(r -> r.index(index).keepAlive(PIT_KEEP_ALIVE))
+            ).id();
+        } catch (IOException e) {
+            log.warn("Failed to open PIT for index {} entity {}: {}", index, entity.getValue(), e.getMessage());
+            return;
+        }
+
+        try {
+            List<FieldValue> searchAfter = null;
+            int emptyPages = 0;
+
+            while (true) {
+                SearchRequest.Builder reqBuilder = new SearchRequest.Builder()
+                    .pit(p -> p.id(pitId).keepAlive(PIT_KEEP_ALIVE))
+                    .query(q -> q.bool(b -> {
+                        b.should(s -> s.term(t -> t.field("src_ip").value(entity.getValue())));
+                        b.should(s -> s.term(t -> t.field("hostname").value(entity.getValue())));
+                        b.should(s -> s.term(t -> t.field("user_name").value(entity.getValue())));
+                        b.minimumShouldMatch("1");
+                        if (timeStart != null && timeEnd != null) {
+                            b.must(m -> m.range(r -> r
+                                .field("@timestamp")
+                                .gte(JsonData.of(timeStart))
+                                .lte(JsonData.of(timeEnd))
+                            ));
+                        }
+                        return b;
+                    }))
+                    .sort(s -> s.field(f -> f.field("@timestamp").order(SortOrder.Asc)))
+                    .size(5000);
+
+                if (searchAfter != null) {
+                    reqBuilder.searchAfter(searchAfter);
+                }
+
+                SearchResponse<Map> resp = esClient.search(reqBuilder.build(), Map.class);
+                List<Hit<Map>> hits = resp.hits().hits();
+                if (hits.isEmpty()) {
+                    emptyPages++;
+                    if (emptyPages >= MAX_EMPTY_PAGE_RETRIES) break;
+                    continue;
+                }
+                emptyPages = 0;
+
+                for (Hit<Map> hit : hits) {
+                    Map<String, Object> source = hit.source();
+                    if (source != null) {
+                        String fp = (String) source.get("_fingerprint");
+                        if (fp != null && fingerprints.add(fp)) {
+                            source.put("_index", hit.index());
+                            merged.add(source);
+                        }
+                    }
+                }
+                searchAfter = hits.get(hits.size() - 1).sort();
+            }
+        } catch (IOException e) {
+            log.warn("Entity mine failed for index {} entity {}: {}",
+                index, entity.getValue(), e.getMessage());
+        } finally {
+            try {
+                esClient.closePointInTime(ClosePointInTimeRequest.of(r -> r.id(pitId)));
+            } catch (IOException e) {
+                log.warn("Failed to close PIT for index {}", index, e);
+            }
+        }
     }
 
     @PreDestroy

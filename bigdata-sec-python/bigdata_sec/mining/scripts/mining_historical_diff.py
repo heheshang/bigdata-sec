@@ -266,22 +266,24 @@ def compute_diff(
 
     bloom = build_bloom_filter(baseline_fps, error_rate=bf_error_rate)
 
-    # Broadcast the Bloom Filter for UDF use
+    # Broadcast the Bloom Filter for mapPartitions use
     broadcast_bf = spark.sparkContext.broadcast(bloom)
 
     # -----------------------------------------------------------------------
-    # 4. Pre-filter current data with Bloom Filter UDF
+    # 4. Pre-filter current data with Bloom Filter (mapPartitions)
     # -----------------------------------------------------------------------
-    def bf_filter_udf(fingerprint: Optional[str]) -> bool:
-        """Return True if the fingerprint is NOT in the Bloom Filter (i.e. new)."""
-        if fingerprint is None:
-            return True  # null fingerprint → cannot match baseline → keep
+    def bf_filter_partition(rows):
+        """Filter out rows whose fingerprint IS in the Bloom Filter.
+        Called once per partition via rdd.mapPartitions.
+        Yields only rows whose fingerprint is NOT in the baseline BF.
+        """
         bf = broadcast_bf.value
-        return fingerprint not in bf
+        for row in rows:
+            fp = row["_fingerprint"]
+            if fp is None or fp not in bf:
+                yield row
 
-    bf_filter = F.udf(bf_filter_udf, "boolean")
-
-    df_candidates = df_current.filter(bf_filter(F.col("_fingerprint")))
+    df_candidates = df_current.rdd.mapPartitions(bf_filter_partition).toDF(df_current.schema)
     candidate_count = df_candidates.count()
     logger.info(
         "After BF pre-filter: %d / %d rows remain (%.1f%% eliminated)",
