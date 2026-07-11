@@ -15,11 +15,14 @@ import org.springframework.stereotype.Service;
 import java.nio.file.Paths;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
+
+
 
 @Service
 public class TaskOrchestrator {
@@ -101,7 +104,7 @@ public class TaskOrchestrator {
                 MAPPER.writeValueAsString(analysis)
             );
 
-            triggerDrillDown(taskConfigId, executionId, analysis, taskType, threatLevel);
+            triggerDrillDown(taskConfigId, executionId, analysis, taskType, threatLevel, config);
 
             if (requiresReview) {
                 jdbc.update("UPDATE task_execution SET status = 'PENDING_MANUAL_REVIEW', " +
@@ -150,7 +153,8 @@ public class TaskOrchestrator {
     }
 
     private void triggerDrillDown(Long taskConfigId, Long parentExecutionId,
-                                   Map<String, Object> analysis, String taskType, String threatLevel) {
+                                    Map<String, Object> analysis, String taskType,
+                                    String threatLevel, Map<String, Object> config) {
         try {
             List<DeltaMiningExecutor.EntityFilter> entities = extractEntitiesFromAnalysis(analysis);
             if (entities.isEmpty()) {
@@ -170,8 +174,9 @@ public class TaskOrchestrator {
                 parentExecutionId, taskConfigId, miningDepth + 1);
             log.info("Created drill-down execution {} (depth={}) for parent {}", childExecutionId, miningDepth + 1, parentExecutionId);
 
+            String[] expanded = computeExpandedWindow(config);
             List<Map<String, Object>> drillEvents = miningExecutor.executeEntityMine(
-                childExecutionId, entities, null, null);
+                childExecutionId, entities, expanded[0], expanded[1]);
             if (drillEvents.isEmpty()) {
                 log.info("No drill-down events found for execution {}, marking SUCCESS", childExecutionId);
                 jdbc.update("UPDATE task_execution SET status = 'SUCCESS', finished_at = now() WHERE id = ?",
@@ -203,6 +208,44 @@ public class TaskOrchestrator {
                 (List<String>) e.get("indices_seen")
             ))
             .collect(Collectors.toList());
+    }
+
+    @SuppressWarnings("unchecked")
+    private String[] computeExpandedWindow(Map<String, Object> config) {
+        try {
+            Object paramsObj = config.get("params");
+            if (paramsObj == null) {
+                log.warn("No params in task_config, drill-down without time filter");
+                return new String[]{null, null};
+            }
+
+            Map<String, Object> params;
+            if (paramsObj instanceof Map) {
+                params = (Map<String, Object>) paramsObj;
+            } else if (paramsObj instanceof String) {
+                params = MAPPER.readValue((String) paramsObj, Map.class);
+            } else {
+                params = MAPPER.readValue(paramsObj.toString(), Map.class);
+            }
+
+            String windowStart = (String) params.get("window_start");
+            String windowEnd = (String) params.get("window_end");
+
+            if (windowStart == null || windowEnd == null) {
+                log.warn("Missing window_start/window_end in params, drill-down without time filter");
+                return new String[]{null, null};
+            }
+
+            Instant start = Instant.parse(windowStart).minus(7, ChronoUnit.DAYS);
+            Instant end = Instant.parse(windowEnd).plus(1, ChronoUnit.DAYS);
+
+            log.info("Expanded drill-down window: {} to {} (original: {} to {})",
+                start, end, windowStart, windowEnd);
+            return new String[]{start.toString(), end.toString()};
+        } catch (Exception e) {
+            log.error("Failed to compute expanded window, drill-down without time filter: {}", e.getMessage());
+            return new String[]{null, null};
+        }
     }
 
     private Map<String, Object> runDrillPipeline(Long execId, List<Map<String, Object>> events, String taskType) {
