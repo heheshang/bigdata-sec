@@ -12,6 +12,7 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -19,6 +20,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.stream.Collectors;
 
 @Component
 public class DeltaMiningExecutor {
@@ -59,6 +61,25 @@ public class DeltaMiningExecutor {
         public void setIndicesSeen(List<String> indicesSeen) { this.indicesSeen = indicesSeen; }
     }
 
+    private List<EntityFilter> filterDismissedEntities(List<EntityFilter> entities) {
+        try {
+            Set<String> dismissed = new HashSet<>(jdbc.queryForList(
+                "SELECT DISTINCT entity_value FROM analysis_feedback WHERE action = 'dismiss'",
+                String.class));
+            if (dismissed.isEmpty()) return entities;
+
+            List<EntityFilter> active = entities.stream()
+                .filter(e -> !dismissed.contains(e.getValue()))
+                .collect(Collectors.toList());
+            log.info("Filtered {} dismissed entities from drill-down ({} remain)",
+                entities.size() - active.size(), active.size());
+            return active;
+        } catch (Exception e) {
+            log.warn("Failed to load dismissed entities, proceeding unfiltered: {}", e.getMessage());
+            return entities;
+        }
+    }
+
     public static List<String> getAllIndices() {
         return ALL_INDICES;
     }
@@ -80,20 +101,25 @@ public class DeltaMiningExecutor {
 
     private final DeltaMiningTracker tracker;
     private final ElasticsearchClient esClient;
+    private final JdbcTemplate jdbc;
 
-    public DeltaMiningExecutor(DeltaMiningTracker tracker, ElasticsearchClient esClient) {
+    public DeltaMiningExecutor(DeltaMiningTracker tracker, ElasticsearchClient esClient, JdbcTemplate jdbc) {
         this.tracker = tracker;
         this.esClient = esClient;
+        this.jdbc = jdbc;
     }
 
     public List<Map<String, Object>> executeEntityMine(
             Long taskId, List<EntityFilter> entities, String timeStart, String timeEnd) {
+        List<EntityFilter> filtered = filterDismissedEntities(entities);
+        if (filtered.isEmpty()) return List.of();
+
         return circuitBreaker.executeSupplier(() -> {
             try {
                 Set<String> fingerprints = new HashSet<>();
                 List<Map<String, Object>> merged = new ArrayList<>();
 
-                for (EntityFilter entity : entities) {
+                for (EntityFilter entity : filtered) {
                     for (String index : ALL_INDICES) {
                         scanEntityIndex(taskId, entity, index, timeStart, timeEnd, fingerprints, merged);
                     }

@@ -11,6 +11,10 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.transaction.annotation.Transactional;
+
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.sql.Timestamp;
@@ -20,6 +24,7 @@ import java.util.Map;
 @Service
 public class TaskConfigService {
 
+    private static final Logger log = LoggerFactory.getLogger(TaskConfigService.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private final JdbcTemplate jdbc;
 
@@ -140,5 +145,55 @@ public class TaskConfigService {
                 taskId);
         }
         return jdbc.queryForList("SELECT * FROM analysis_report ORDER BY id DESC");
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> fetchHighRiskEntities(Long executionId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+            "SELECT raw_result FROM analysis_report WHERE task_execution_id = ? ORDER BY id DESC LIMIT 1",
+            executionId);
+        if (rows.isEmpty()) return List.of();
+
+        String rawJson = (String) rows.get(0).get("raw_result");
+        if (rawJson == null) return List.of();
+
+        try {
+            Map<String, Object> raw = MAPPER.readValue(rawJson, Map.class);
+            Object entities = raw.get("high_risk_entities");
+            return entities instanceof List ? (List<Map<String, Object>>) entities : List.of();
+        } catch (Exception e) {
+            log.warn("Failed to parse raw_result for execution {}: {}", executionId, e.getMessage());
+            return List.of();
+        }
+    }
+
+    @Transactional
+    public void reviewExecution(Long executionId, String action, String reason, String dismissedBy) {
+        Map<String, Object> exec = jdbc.queryForMap(
+            "SELECT status FROM task_execution WHERE id = ?", executionId);
+        String status = (String) exec.get("status");
+        if (!"PENDING_MANUAL_REVIEW".equals(status)) {
+            throw new IllegalStateException("Task not in PENDING_MANUAL_REVIEW state: " + status);
+        }
+
+        if ("approve".equals(action)) {
+            updateExecutionStatus(executionId, "SUCCESS");
+            log.info("Execution {} approved (action=approve)", executionId);
+        } else if ("dismiss".equals(action)) {
+            List<Map<String, Object>> entities = fetchHighRiskEntities(executionId);
+            for (Map<String, Object> entity : entities) {
+                jdbc.update(
+                    "INSERT INTO analysis_feedback (task_execution_id, entity_type, entity_value, action, reason, dismissed_by) VALUES (?, ?, ?, 'dismiss', ?, ?)",
+                    executionId,
+                    entity.get("type"),
+                    entity.get("value"),
+                    reason,
+                    dismissedBy != null ? dismissedBy : "analyst");
+            }
+            updateExecutionStatus(executionId, "FAILED");
+            log.info("Execution {} dismissed with {} entities (action=dismiss)", executionId, entities.size());
+        } else {
+            throw new IllegalArgumentException("Invalid review action: " + action);
+        }
     }
 }

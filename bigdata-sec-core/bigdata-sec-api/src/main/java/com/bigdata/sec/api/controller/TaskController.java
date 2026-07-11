@@ -49,6 +49,27 @@ public class TaskController {
         return ResponseEntity.accepted().build();
     }
 
+    @PostMapping("/{id}/review")
+    public ResponseEntity<Void> reviewTask(
+            @PathVariable Long id,
+            @RequestParam String action,
+            @RequestParam(required = false) String reason,
+            @RequestParam(required = false, defaultValue = "analyst") String dismissedBy) {
+        if (!"approve".equals(action) && !"dismiss".equals(action)) {
+            return ResponseEntity.badRequest().build();
+        }
+        List<Map<String, Object>> executions = taskConfigService.getExecutionsByTaskConfigId(id);
+        if (executions.isEmpty()) return ResponseEntity.notFound().build();
+        Map<String, Object> latestExec = executions.get(0);
+        Long executionId = ((Number) latestExec.get("id")).longValue();
+        String status = (String) latestExec.get("status");
+        if (!"PENDING_MANUAL_REVIEW".equals(status)) {
+            return ResponseEntity.badRequest().build();
+        }
+        taskConfigService.reviewExecution(executionId, action, reason, dismissedBy);
+        return ResponseEntity.ok().build();
+    }
+
     @PostMapping("/{id}/cancel")
     public ResponseEntity<Void> cancelTask(@PathVariable Long id) {
         List<Map<String, Object>> executions = taskConfigService.getExecutionsByTaskConfigId(id);
