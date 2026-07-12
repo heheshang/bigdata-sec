@@ -46,5 +46,9 @@ spark-warehouse/
 derby.log
 metastore_db/
 
+# Frontend
+node_modules/
+dist/
+
 # ES
 data/

@@ -59,6 +59,17 @@ services:
       elasticsearch:
         condition: service_healthy
 
+  web:
+    profiles: ["dev"]
+    build:
+      context: ../bigdata-sec-web
+      dockerfile: Dockerfile
+    container_name: bigdata-sec-web
+    ports:
+      - "80:80"
+    depends_on:
+      - api
+
   python:
     profiles: ["dev"]
     build:
