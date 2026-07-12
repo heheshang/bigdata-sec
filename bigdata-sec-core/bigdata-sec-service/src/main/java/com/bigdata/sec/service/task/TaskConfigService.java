@@ -35,7 +35,7 @@ public class TaskConfigService {
     public Long createTask(CreateTaskRequest req, String createdBy) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
-            PreparedStatement ps = connection.prepareStatement(
+                PreparedStatement ps = connection.prepareStatement(
                 "INSERT INTO task_config (task_name, task_type, params, cron_expr, enabled, created_by, created_at, updated_at) VALUES (?, ?, ?::jsonb, ?, false, ?, now(), now())",
                 Statement.RETURN_GENERATED_KEYS);
             ps.setString(1, req.getTaskName());
@@ -45,7 +45,9 @@ public class TaskConfigService {
             ps.setString(5, createdBy);
             return ps;
         }, keyHolder);
-        return keyHolder.getKey().longValue();
+        var keys = keyHolder.getKeyList();
+        if (keys.isEmpty()) return -1L;
+        return ((Number) keys.get(0).get("id")).longValue();
     }
 
     public TaskVO getTaskById(Long id) {
