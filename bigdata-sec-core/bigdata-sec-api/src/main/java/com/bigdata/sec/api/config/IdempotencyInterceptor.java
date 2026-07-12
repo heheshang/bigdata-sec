@@ -1,11 +1,11 @@
 package com.bigdata.sec.api.config;
 
+import com.bigdata.sec.api.config.repository.IdempotencyRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -17,11 +17,11 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
 
     private static final Logger log = LoggerFactory.getLogger(IdempotencyInterceptor.class);
 
-    private final JdbcTemplate jdbc;
+    private final IdempotencyRepository idempotencyRepository;
     private final ObjectMapper objectMapper;
 
-    public IdempotencyInterceptor(JdbcTemplate jdbc, ObjectMapper objectMapper) {
-        this.jdbc = jdbc;
+    public IdempotencyInterceptor(IdempotencyRepository idempotencyRepository, ObjectMapper objectMapper) {
+        this.idempotencyRepository = idempotencyRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -42,9 +42,7 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
         }
         if (!"POST".equalsIgnoreCase(req.getMethod())) return true;
 
-        Long existing = jdbc.query(
-            "SELECT task_config_id FROM task_idempotency WHERE idempotency_key = ? FOR UPDATE",
-            (rs) -> rs.next() ? rs.getLong(1) : null, key);
+        Long existing = idempotencyRepository.findTaskConfigIdWithLock(key);
 
         if (existing != null) {
             log.info("Idempotency hit: key={} taskConfigId={}", key, existing);
@@ -55,9 +53,7 @@ public class IdempotencyInterceptor implements HandlerInterceptor {
         }
 
         log.info("Idempotency miss: key={}, inserting placeholder", key);
-        jdbc.update(
-            "INSERT INTO task_idempotency (idempotency_key, task_config_id, created_at) VALUES (?, -1, now()) ON CONFLICT DO NOTHING",
-            key);
+        idempotencyRepository.insertOnConflictDoNothing(key);
 
         return true;
     }

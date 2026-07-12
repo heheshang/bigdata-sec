@@ -1,5 +1,6 @@
 package com.bigdata.sec.api.controller;
 
+import com.bigdata.sec.api.config.repository.IdempotencyRepository;
 import com.bigdata.sec.service.dto.CreateTaskRequest;
 import com.bigdata.sec.service.dto.TaskVO;
 import com.bigdata.sec.service.task.TaskConfigService;
@@ -8,10 +9,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -26,12 +25,12 @@ public class TaskController {
 
     private final TaskOrchestrator orchestrator;
     private final TaskConfigService taskConfigService;
-    private final JdbcTemplate jdbc;
+    private final IdempotencyRepository idempotencyRepository;
 
-    public TaskController(TaskOrchestrator orchestrator, TaskConfigService taskConfigService, JdbcTemplate jdbc) {
+    public TaskController(TaskOrchestrator orchestrator, TaskConfigService taskConfigService, IdempotencyRepository idempotencyRepository) {
         this.orchestrator = orchestrator;
         this.taskConfigService = taskConfigService;
-        this.jdbc = jdbc;
+        this.idempotencyRepository = idempotencyRepository;
     }
 
     @PostMapping
@@ -42,8 +41,7 @@ public class TaskController {
         Long id = taskConfigService.createTask(req, createdBy);
 
         idempotencyKey.ifPresent(key ->
-            jdbc.update("UPDATE task_idempotency SET task_config_id = ? WHERE idempotency_key = ? AND task_config_id = -1",
-                id, key));
+            idempotencyRepository.updateTaskConfigId(key, id));
 
         log.info("Task created: id={} taskName={} taskType={}", id, req.getTaskName(), req.getTaskType());
         return ResponseEntity.ok(Map.of("id", id));
@@ -73,7 +71,7 @@ public class TaskController {
         }
         Map<String, Object> latestExec = executions.get(0);
         Long executionId = ((Number) latestExec.get("id")).longValue();
-        String status = (String) latestExec.get("status");
+        String status = latestExec.get("status").toString();
         if (!"PENDING_MANUAL_REVIEW".equals(status)) {
             log.warn("Review rejected: taskId={} executionId={} status={} (expected PENDING_MANUAL_REVIEW)", id, executionId, status);
             return ResponseEntity.badRequest().build();

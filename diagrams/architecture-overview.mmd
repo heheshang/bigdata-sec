@@ -10,7 +10,7 @@ graph TB
         RC["ReportController<br/>GET /reports/{id}<br/>GET /reports?taskId="]
         ID["IdempotencyInterceptor<br/>Idempotency-Key<br/>SELECT...FOR UPDATE"]
         AppConfig["RestTemplate<br/>connectTimeout=10s<br/>readTimeout=30s"]
-        EsConfig["EsClientConfig<br/>Elasticsearch 8.11<br/>Optional Basic Auth"]
+        EsConfig["ElasticsearchClient<br/>Spring Boot Auto-Config<br/>spring.elasticsearch.uris"]
         TC --> ID
     end
 

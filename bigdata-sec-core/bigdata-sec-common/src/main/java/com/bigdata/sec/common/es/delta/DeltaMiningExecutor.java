@@ -13,7 +13,6 @@ import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -62,11 +61,11 @@ public class DeltaMiningExecutor {
         public void setIndicesSeen(List<String> indicesSeen) { this.indicesSeen = indicesSeen; }
     }
 
+    private final DeltaMiningRepository deltaMiningRepository;
+
     private List<EntityFilter> filterDismissedEntities(List<EntityFilter> entities) {
         try {
-            Set<String> dismissed = new HashSet<>(jdbc.queryForList(
-                "SELECT DISTINCT entity_value FROM analysis_feedback WHERE action = 'dismiss'",
-                String.class));
+            Set<String> dismissed = new HashSet<>(deltaMiningRepository.findDistinctDismissedEntityValues());
             if (dismissed.isEmpty()) return entities;
 
             List<EntityFilter> active = entities.stream()
@@ -102,12 +101,12 @@ public class DeltaMiningExecutor {
 
     private final DeltaMiningTracker tracker;
     private final ElasticsearchClient esClient;
-    private final JdbcTemplate jdbc;
 
-    public DeltaMiningExecutor(DeltaMiningTracker tracker, ElasticsearchClient esClient, JdbcTemplate jdbc) {
+    public DeltaMiningExecutor(DeltaMiningTracker tracker, ElasticsearchClient esClient,
+                                DeltaMiningRepository deltaMiningRepository) {
         this.tracker = tracker;
         this.esClient = esClient;
-        this.jdbc = jdbc;
+        this.deltaMiningRepository = deltaMiningRepository;
     }
 
     public List<Map<String, Object>> executeEntityMine(

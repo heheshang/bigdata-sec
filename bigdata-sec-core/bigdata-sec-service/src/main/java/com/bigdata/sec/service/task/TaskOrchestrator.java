@@ -4,17 +4,19 @@ import com.bigdata.sec.common.es.delta.DeltaMiningExecutor;
 import com.bigdata.sec.common.evidence.EvidenceBundleCompressor;
 import com.bigdata.sec.common.evidence.EvidenceFieldFilter;
 import com.bigdata.sec.service.agent.PythonAgentClient;
+import com.bigdata.sec.service.entity.TaskConfigEntity;
+import com.bigdata.sec.service.entity.TaskExecutionEntity;
+import com.bigdata.sec.service.repository.jpa.TaskConfigJpaRepository;
+import com.bigdata.sec.service.repository.jpa.TaskExecutionJpaRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Paths;
-import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -23,15 +25,14 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
-
-
 @Service
 public class TaskOrchestrator {
 
     private static final Logger log = LoggerFactory.getLogger(TaskOrchestrator.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final int MAX_DRILL_DOWN_DEPTH = 1;
-    private final JdbcTemplate jdbc;
+    private final TaskConfigJpaRepository taskConfigJpaRepository;
+    private final TaskExecutionJpaRepository taskExecutionJpaRepository;
     private final SparkJobKiller sparkJobKiller;
     private final DeltaMiningExecutor miningExecutor;
     private final EvidenceFieldFilter evidenceFilter;
@@ -41,12 +42,15 @@ public class TaskOrchestrator {
     @Value("${task.evidence.output-dir:/tmp/sec/evidence}")
     private String evidenceOutputDir;
 
-    public TaskOrchestrator(JdbcTemplate jdbc, SparkJobKiller sparkJobKiller,
+    public TaskOrchestrator(TaskConfigJpaRepository taskConfigJpaRepository,
+                            TaskExecutionJpaRepository taskExecutionJpaRepository,
+                            SparkJobKiller sparkJobKiller,
                             DeltaMiningExecutor miningExecutor,
                             EvidenceFieldFilter evidenceFilter,
                             PythonAgentClient pythonAgent,
                             TaskConfigService taskConfigService) {
-        this.jdbc = jdbc;
+        this.taskConfigJpaRepository = taskConfigJpaRepository;
+        this.taskExecutionJpaRepository = taskExecutionJpaRepository;
         this.sparkJobKiller = sparkJobKiller;
         this.miningExecutor = miningExecutor;
         this.evidenceFilter = evidenceFilter;
@@ -60,22 +64,21 @@ public class TaskOrchestrator {
         long startTime = System.currentTimeMillis();
         log.info("Starting task execution: {}", taskConfigId);
         try {
-            Map<String, Object> config = jdbc.queryForMap(
-                "SELECT * FROM task_config WHERE id = ?", taskConfigId);
-            String taskType = (String) config.get("task_type");
+            TaskConfigEntity config = taskConfigJpaRepository.findById(taskConfigId)
+                .orElseThrow(() -> new RuntimeException("Task config not found: " + taskConfigId));
+            String taskType = config.getTaskType();
             String indexName = resolveIndexName(taskType);
 
-            Long executionId = jdbc.queryForObject(
-                "INSERT INTO task_execution (task_config_id, status, started_at, created_at) " +
-                "VALUES (?, 'RUNNING', now(), now()) RETURNING id", Long.class, taskConfigId);
+            TaskExecutionEntity exec = new TaskExecutionEntity();
+            exec.setTaskConfigId(taskConfigId);
+            exec.setStatus(TaskState.RUNNING);
+            exec.setStartedAt(Instant.now());
+            TaskExecutionEntity savedExec = taskExecutionJpaRepository.save(exec);
+            Long executionId = savedExec.getId();
             MDC.put("executionId", String.valueOf(executionId));
 
-            jdbc.update("UPDATE task_execution SET status = 'RUNNING', started_at = now(), " +
-                "status_changed_at = now(), pipeline_id = ? WHERE id = ?",
-                "local-" + executionId, executionId);
-
-            jdbc.update("UPDATE task_execution SET index_type = ? WHERE id = ?",
-                taskType, executionId);
+            taskExecutionJpaRepository.updatePipelineId(executionId, "local-" + executionId);
+            taskExecutionJpaRepository.updateIndexType(executionId, taskType);
 
             List<Object> hits = miningExecutor.executeDeltaMine(indexName, taskConfigId, executionId);
             log.info("Delta mining returned {} hits for task {} (type={})", hits.size(), taskConfigId, taskType);
@@ -88,9 +91,8 @@ public class TaskOrchestrator {
                 taskType);
             log.info("Evidence written to: {}", evidencePath);
 
-            jdbc.update("UPDATE task_execution SET status = 'AI_PENDING', status_changed_at = now(), " +
-                "es_delta_cursor = ? WHERE id = ?",
-                Timestamp.from(Instant.now()), executionId);
+            taskExecutionJpaRepository.updateStatus("AI_PENDING", executionId);
+            taskExecutionJpaRepository.updateDeltaCursor(executionId, Instant.now());
 
             Map<String, Object> analysis = pythonAgent.analyze(
                 taskConfigId, taskType, Paths.get(evidencePath), hits.size());
@@ -102,7 +104,7 @@ public class TaskOrchestrator {
             taskConfigService.createReport(
                 executionId,
                 "standard",
-                "Security Analysis Report — " + config.get("task_name"),
+                "Security Analysis Report — " + config.getTaskName(),
                 (String) analysis.getOrDefault("THREAT_SUMMARY", ""),
                 threatLevel,
                 evidencePath,
@@ -112,12 +114,10 @@ public class TaskOrchestrator {
             triggerDrillDown(taskConfigId, executionId, analysis, taskType, threatLevel, config);
 
             if (requiresReview) {
-                jdbc.update("UPDATE task_execution SET status = 'PENDING_MANUAL_REVIEW', " +
-                    "status_changed_at = now() WHERE id = ?", executionId);
+                taskExecutionJpaRepository.updateStatus("PENDING_MANUAL_REVIEW", executionId);
                 log.info("Task {} requires manual review (threatLevel={})", taskConfigId, threatLevel);
             } else {
-                jdbc.update("UPDATE task_execution SET status = 'SUCCESS', finished_at = now(), " +
-                    "status_changed_at = now() WHERE id = ?", executionId);
+                taskExecutionJpaRepository.updateStatus("SUCCESS", executionId);
                 log.info("Task {} completed successfully", taskConfigId);
             }
 
@@ -126,9 +126,9 @@ public class TaskOrchestrator {
             return CompletableFuture.completedFuture(taskConfigId);
         } catch (Exception e) {
             log.error("Task execution failed: {}", taskConfigId, e);
-            jdbc.update("UPDATE task_execution SET status = 'FAILED', error_message = ?, " +
-                "finished_at = now() WHERE task_config_id = ? AND status = 'RUNNING'",
-                e.getMessage() != null ? e.getMessage().substring(0, Math.min(e.getMessage().length(), 1000)) : "Unknown error", taskConfigId);
+            taskExecutionJpaRepository.updateStatusByConfigIdAndStatus("FAILED",
+                e.getMessage() != null ? e.getMessage().substring(0, Math.min(e.getMessage().length(), 1000)) : "Unknown error",
+                taskConfigId, "RUNNING");
             return CompletableFuture.failedFuture(e);
         } finally {
             MDC.clear();
@@ -156,7 +156,7 @@ public class TaskOrchestrator {
 
     private void triggerDrillDown(Long taskConfigId, Long parentExecutionId,
                                     Map<String, Object> analysis, String taskType,
-                                    String threatLevel, Map<String, Object> config) {
+                                    String threatLevel, TaskConfigEntity config) {
         MDC.put("taskId", "drill-" + taskConfigId);
         MDC.put("executionId", String.valueOf(parentExecutionId));
         try {
@@ -183,16 +183,14 @@ public class TaskOrchestrator {
                 childExecutionId, entities, expanded[0], expanded[1]);
             if (drillEvents.isEmpty()) {
                 log.info("No drill-down events found for execution {}, marking SUCCESS", childExecutionId);
-                jdbc.update("UPDATE task_execution SET status = 'SUCCESS', finished_at = now() WHERE id = ?",
-                    childExecutionId);
+                taskExecutionJpaRepository.updateStatus("SUCCESS", childExecutionId);
                 return;
             }
 
             Map<String, Object> drillReport = runDrillPipeline(childExecutionId, drillEvents, taskType);
             taskConfigService.appendDrillDownReport(parentExecutionId, drillReport);
 
-            jdbc.update("UPDATE task_execution SET status = 'SUCCESS', finished_at = now() WHERE id = ?",
-                childExecutionId);
+            taskExecutionJpaRepository.updateStatus("SUCCESS", childExecutionId);
             log.info("Drill-down completed for parent execution {}, child {}", parentExecutionId, childExecutionId);
         } catch (Exception e) {
             log.error("Drill-down failed for execution {}: {}", parentExecutionId, e.getMessage());
@@ -215,22 +213,15 @@ public class TaskOrchestrator {
     }
 
     @SuppressWarnings("unchecked")
-    private String[] computeExpandedWindow(Map<String, Object> config) {
+    private String[] computeExpandedWindow(TaskConfigEntity config) {
         try {
-            Object paramsObj = config.get("params");
-            if (paramsObj == null) {
+            String paramsStr = config.getParams();
+            if (paramsStr == null) {
                 log.warn("No params in task_config, drill-down without time filter");
                 return new String[]{null, null};
             }
 
-            Map<String, Object> params;
-            if (paramsObj instanceof Map) {
-                params = (Map<String, Object>) paramsObj;
-            } else if (paramsObj instanceof String) {
-                params = MAPPER.readValue((String) paramsObj, Map.class);
-            } else {
-                params = MAPPER.readValue(paramsObj.toString(), Map.class);
-            }
+            Map<String, Object> params = MAPPER.readValue(paramsStr, Map.class);
 
             String windowStart = (String) params.get("window_start");
             String windowEnd = (String) params.get("window_end");
@@ -288,8 +279,7 @@ public class TaskOrchestrator {
         MDC.put("taskId", "cancel-" + taskExecutionId);
         log.warn("Cancelling task: {} (pipeline: {})", taskExecutionId, pipelineId);
         sparkJobKiller.killByAppId(pipelineId);
-        jdbc.update("UPDATE task_execution SET status = 'CANCELLED', finished_at = now() WHERE id = ?",
-            taskExecutionId);
+        taskExecutionJpaRepository.updateStatus("CANCELLED", taskExecutionId);
         MDC.clear();
     }
 }

@@ -211,7 +211,64 @@ load_dotenv()  # depends on CWD — breaks when called from other dirs
 
 **Pattern from**: `bigdata_sec/agent/run_agent.py:main()`
 
+### Java JDBC Service-Repository Pattern
+
+All JDBC database operations in Java MUST go through the corresponding Service + Repository layers. Direct JDBC calls from controllers, agents, or other higher-level components are forbidden.
+
+**Why**: Centralizing database access in Repository classes with Service-layer orchestration provides:
+- Consistent transaction management and connection handling
+- Single point of change for query optimization or dialect migration
+- Testability — Services and Repositories can be mocked independently
+- Auditability — all data access flows through a predictable call chain
+
+**Convention**:
+```
+Controller → Service → Repository → JDBC (JdbcTemplate / NamedParameterJdbcTemplate)
+```
+
+**Pattern from**: All backend modules under `bigdata-sec-core/`
+
+**Example**:
+```java
+// Correct: Controller calls Service, Service calls Repository
+@Service
+public class TaskConfigService {
+    private final TaskConfigRepository taskConfigRepository;
+    
+    public TaskConfig getById(Long id) {
+        return taskConfigRepository.findById(id);
+    }
+}
+
+@Repository
+public class TaskConfigRepository {
+    private final NamedParameterJdbcTemplate jdbcTemplate;
+    
+    public TaskConfig findById(Long id) {
+        String sql = "SELECT * FROM task_config WHERE id = :id";
+        return jdbcTemplate.queryForObject(sql, Map.of("id", id), new TaskConfigRowMapper());
+    }
+}
+```
+
+**Anti-pattern** (do NOT do this):
+```java
+// Wrong: Controller directly using JdbcTemplate
+@RestController
+public class TaskController {
+    @Autowired
+    private NamedParameterJdbcTemplate jdbcTemplate;  // FORBIDDEN
+    
+    @GetMapping("/task/{id}")
+    public TaskConfig getTask(@PathVariable Long id) {
+        String sql = "SELECT * FROM task_config WHERE id = ?";
+        return jdbcTemplate.queryForObject(sql, new Object[]{id}, new TaskConfigRowMapper());
+    }
+}
+```
+
 ---
+
 
 ## Testing Requirements
 

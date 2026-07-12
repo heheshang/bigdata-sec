@@ -1,10 +1,10 @@
 package com.bigdata.sec.service.task;
 
+import com.bigdata.sec.service.repository.jpa.TaskExecutionJpaRepository;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -21,9 +21,11 @@ public class TaskTimeoutWatcher {
     private static final Duration RUNNING_TIMEOUT = Duration.ofHours(2);
     private static final Duration AI_PENDING_TIMEOUT = Duration.ofMinutes(30);
 
-    private final JdbcTemplate jdbc;
+    private final TaskExecutionJpaRepository taskExecutionJpaRepository;
 
-    public TaskTimeoutWatcher(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public TaskTimeoutWatcher(TaskExecutionJpaRepository taskExecutionJpaRepository) {
+        this.taskExecutionJpaRepository = taskExecutionJpaRepository;
+    }
 
     @PostConstruct
     public void start() {
@@ -49,16 +51,10 @@ public class TaskTimeoutWatcher {
         Instant runningDeadline = Instant.now().minus(RUNNING_TIMEOUT);
         Instant aiDeadline = Instant.now().minus(AI_PENDING_TIMEOUT);
 
-        int timedOut = jdbc.update(
-            "UPDATE task_execution SET status = 'FAILED', error_message = 'Timed out in RUNNING state', " +
-            "finished_at = now() WHERE status = 'RUNNING' AND started_at < ?",
-            runningDeadline);
+        int timedOut = taskExecutionJpaRepository.failRunningExpired(runningDeadline);
         if (timedOut > 0) log.warn("Timed out {} RUNNING tasks", timedOut);
 
-        int aiTimedOut = jdbc.update(
-            "UPDATE task_execution SET status = 'FAILED', error_message = 'Timed out in AI_PENDING state', " +
-            "finished_at = now() WHERE status = 'AI_PENDING' AND status_changed_at < ?",
-            aiDeadline);
+        int aiTimedOut = taskExecutionJpaRepository.failAiPendingExpired(aiDeadline);
         if (aiTimedOut > 0) log.warn("Timed out {} AI_PENDING tasks", aiTimedOut);
     }
 }

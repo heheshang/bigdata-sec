@@ -35,7 +35,7 @@ Spring Boot 3.2, Java 17. 提供 3 个 REST 控制器:
 
 基础设施:
 - `IdempotencyInterceptor` — 幂等性拦截 (SELECT...FOR UPDATE)
-- `EsClientConfig` — ES 8.11 客户端 (可选 Basic Auth)
+- `ElasticsearchClient` (auto-config) — ES 客户端 (Spring Boot auto-config, 可选 Basic Auth)
 - `AppConfig` — RestTemplate (10s/30s 超时)
 - AsyncConfig — 线程池 (core 4, max 8, queue 100)
 

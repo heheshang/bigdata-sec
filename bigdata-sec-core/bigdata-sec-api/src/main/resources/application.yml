@@ -11,11 +11,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
-
-elasticsearch:
-  hosts: ${ES_HOSTS:http://localhost:9200}
-  username: ${ES_USERNAME:}
-  password: ${ES_PASSWORD:}
+  elasticsearch:
+    uris: ${ES_HOSTS:http://localhost:9200}
+    username: ${ES_USERNAME:}
+    password: ${ES_PASSWORD:}
 
 task:
   evidence:

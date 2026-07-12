@@ -1,0 +1,31 @@
+{
+  "id": "jdbc-refactor",
+  "name": "jdbc-refactor",
+  "title": "JDBC Service+Repo 模式重构",
+  "description": "将7个类中36处直接JDBC调用抽取到@Repository层，按Service+Repo模式重构",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "foo",
+  "assignee": "foo",
+  "createdAt": "2026-07-12",
+  "completedAt": null,
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "07-12-idempotency-repo",
+    "07-12-config-repo",
+    "07-12-execution-repo",
+    "07-12-delta-executor"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
