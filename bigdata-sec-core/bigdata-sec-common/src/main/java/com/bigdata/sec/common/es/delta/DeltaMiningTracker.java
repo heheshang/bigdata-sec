@@ -18,8 +18,8 @@ public class DeltaMiningTracker {
     }
 
     public Instant getLastRun(String index, Long taskConfigId) {
-        Instant cursor = deltaMiningRepository.findLastSuccessDeltaCursor(taskConfigId);
-        log.info("Delta cursor for taskConfigId={}: {}", taskConfigId, cursor);
+        Instant cursor = deltaMiningRepository.findLastSuccessDeltaCursor(index, taskConfigId);
+        log.info("Delta cursor for taskConfigId={} index={}: {}", taskConfigId, index, cursor);
         return cursor;
     }
 
