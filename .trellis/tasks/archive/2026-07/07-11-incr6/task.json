@@ -1,0 +1,30 @@
+{
+  "id": "incr6",
+  "name": "incr6",
+  "title": "Incr6 - CI-CD-容器化-安全加固",
+  "description": "",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "foo",
+  "assignee": "foo",
+  "createdAt": "2026-07-11",
+  "completedAt": "2026-07-12",
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "07-12-containerize",
+    "07-12-ci-enhance",
+    "07-12-security-harden"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
