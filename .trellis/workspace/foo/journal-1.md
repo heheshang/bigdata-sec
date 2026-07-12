@@ -38,3 +38,36 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 2: 架构图-数据流-日志增强
+
+**Date**: 2026-07-12
+**Task**: 架构图-数据流-日志增强
+**Branch**: `main`
+
+### Summary
+
+完成 4 个 Mermaid 架构图（部署/代码流/数据流/架构概览），为 8 个 Java 类、5 个 Python 模块、3 个 Scala 阶段添加结构化日志和 MDC。补全 logging-guidelines.md spec。
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2a7febf` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
