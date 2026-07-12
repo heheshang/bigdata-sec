@@ -25,11 +25,19 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
+/**
+ * 任务编排核心 Service，驱动任务从创建到完成的完整生命周期。
+ *
+ * <p>状态流转：PENDING → QUEUED → RUNNING → (AI_PENDING ↔ DRILL_DOWN) → PENDING_MANUAL_REVIEW → SUCCESS/FAILED
+ * <br>下钻逻辑：AI 分析返回 HIGH 风险实体 → 触发增量挖掘（DeltaMiningExecutor）→ DRILL_DOWN → 重新 AI 分析
+ * <br>异步执行：所有 RUNNING/AI_PENDING 状态使用 @Async + CompletableFuture
+ */
 @Service
 public class TaskOrchestrator {
 
     private static final Logger log = LoggerFactory.getLogger(TaskOrchestrator.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    /** 最大下钻深度，防止递归循环 */
     private static final int MAX_DRILL_DOWN_DEPTH = 1;
     private final TaskConfigJpaRepository taskConfigJpaRepository;
     private final TaskExecutionJpaRepository taskExecutionJpaRepository;
@@ -58,6 +66,11 @@ public class TaskOrchestrator {
         this.taskConfigService = taskConfigService;
     }
 
+    /**
+     * 执行任务主流程：增量挖掘 → 证据打包 → AI 分析 → 下钻判断 → 状态标记。
+     *
+     * <p>每个步骤会更新 TaskExecution 的状态，失败时捕获异常并标记 FAILED。
+     */
     @Async("taskExecutor")
     public CompletableFuture<Long> executeTask(Long taskConfigId) {
         MDC.put("taskId", String.valueOf(taskConfigId));
@@ -154,6 +167,11 @@ public class TaskOrchestrator {
         return "sec-" + taskType + "-*";
     }
 
+    /**
+     * 下钻分析：当 AI 报告 HIGH / CRITICAL 风险实体时，创建子任务进行增量实体挖掘。
+     *
+     * <p>时间窗口自动扩展（前 7 天 + 后 1 天），结果追加到父执行记录的 drill_down 字段（jsonb_set）。
+     */
     private void triggerDrillDown(Long taskConfigId, Long parentExecutionId,
                                     Map<String, Object> analysis, String taskType,
                                     String threatLevel, TaskConfigEntity config) {
@@ -275,6 +293,7 @@ public class TaskOrchestrator {
         }
     }
 
+    /** 取消任务：kill Spark 作业 + 更新状态为 CANCELLED */
     public void cancelTask(Long taskExecutionId, String pipelineId) {
         MDC.put("taskId", "cancel-" + taskExecutionId);
         log.warn("Cancelling task: {} (pipeline: {})", taskExecutionId, pipelineId);

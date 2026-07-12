@@ -9,6 +9,12 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
 
+/**
+ * 证据字段过滤器：提取核心安全字段、内容级去重。
+ *
+ * <p>核心字段白名单：@timestamp, src_ip, dst_ip, user_name, process_name 等 12 个。
+ * 去重依据：raw_log / message 字段的 SHA-256 哈希，LRU 缓存上限 10 万条。
+ */
 @Component
 public class EvidenceFieldFilter {
 
@@ -31,6 +37,7 @@ public class EvidenceFieldFilter {
         }
     };
 
+    /** 提取白名单字段，用于减少 AI 分析的上下文噪音 */
     public Map<String, Object> filter(Map<String, Object> source) {
         Map<String, Object> result = new LinkedHashMap<>();
         for (String field : CORE_FIELDS) {
@@ -41,6 +48,7 @@ public class EvidenceFieldFilter {
         return result;
     }
 
+    /** 判断是否重复（基于 raw_log / message 的 SHA-256 哈希 + LRU 缓存） */
     public boolean isDuplicate(Map<String, Object> source) {
         for (String field : DEDUP_FIELDS) {
             if (source.containsKey(field)) {
@@ -56,6 +64,7 @@ public class EvidenceFieldFilter {
         return false;
     }
 
+    /** 重置去重缓存（每个任务执行前调用，防止跨任务误判） */
     public void resetDedup() {
         log.info("Resetting dedup cache: size={}", contentDedup.size());
         contentDedup.clear();

@@ -20,15 +20,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * REST controller for Airflow DAG completion callbacks.
+ * AI Agent 回调控制器，接收 Agent 分析结果并驱动任务状态流转。
  *
- * <p>When the Airflow {@code threat_hunt_pipeline} DAG completes all mining tasks,
- * it sends a POST request to this endpoint with the results. This controller:
- * <ol>
- *   <li>Validates the HMAC signature for authenticity</li>
- *   <li>Triggers {@link AgentBundleService} to process generated bundles</li>
- *   <li>Updates task execution status</li>
- * </ol>
+ * <p>回调触发事件链：
+ * <ul>
+ *   <li>report_success → PENDING_MANUAL_REVIEW（或 DRILL_DOWN，高风险时）</li>
+ *   <li>report_failure → 重试或最终 FAILED</li>
+ * </ul>
+ * <p>额外职责：HMAC 签名校验（HmacSHA256）、Agent Bundle 处理。
  */
 @RestController
 @RequestMapping("/api/v1/hunt/tasks")

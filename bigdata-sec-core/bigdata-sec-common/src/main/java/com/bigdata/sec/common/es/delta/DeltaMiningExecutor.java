@@ -22,13 +22,27 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.stream.Collectors;
 
+/**
+ * 增量挖掘执行器，基于 Elasticsearch PIT + search_after 实现高效分页扫描。
+ *
+ * <p>核心功能：
+ * <ul>
+ *   <li>增量挖掘（executeDeltaMine）：根据游标时间戳增量扫描 ES 索引</li>
+ *   <li>实体挖掘（executeEntityMine）：对 HIGH 风险实体在 19 个索引中交叉检索</li>
+ *   <li>去重：通过 _fingerprint 字段 + 已驳回实体过滤</li>
+ *   <li>容错：Resilience4j CircuitBreaker（50% 失败率打开，30s 半开）</li>
+ * </ul>
+ * <p>注意：PIT 必须在使用完毕后手动关闭，否则 ES 会泄漏资源。
+ */
 @Component
 public class DeltaMiningExecutor {
 
     private static final Logger log = LoggerFactory.getLogger(DeltaMiningExecutor.class);
     private static final Time PIT_KEEP_ALIVE = Time.of(t -> t.time("5m"));
+    /** 连续空页重试上限，处理 ES 刷新延迟场景 */
     private static final int MAX_EMPTY_PAGE_RETRIES = 3;
 
+    /** 19 个安全 ES 索引通配符，覆盖主机/网络/应用/审计/认证/DNS/代理/防火墙/进程/文件/注册表/云/容器/K8s/威胁/告警/漏洞/邮件/DLP */
     private static final List<String> ALL_INDICES = List.of(
         "sec-host-*", "sec-network-*", "sec-app-*", "sec-audit-*", "sec-auth-*",
         "sec-dns-*", "sec-proxy-*", "sec-firewall-*", "sec-process-*", "sec-file-*",
@@ -109,6 +123,12 @@ public class DeltaMiningExecutor {
         this.deltaMiningRepository = deltaMiningRepository;
     }
 
+    /**
+     * 实体挖掘：根据 EntityFilter 列表，对 19 个 ES 索引交叉检索 src_ip/hostname/user_name。
+     *
+     * <p>自动过滤已被分析驳回的实体（从 PostgreSQL analysis_feedback 读取）。
+     * 支持时间窗口限制，窗口默认扩展前 7 天。
+     */
     public List<Map<String, Object>> executeEntityMine(
             Long taskId, List<EntityFilter> entities, String timeStart, String timeEnd) {
         List<EntityFilter> filtered = filterDismissedEntities(entities);
@@ -221,6 +241,11 @@ public class DeltaMiningExecutor {
         }
     }
 
+    /**
+     * 增量挖掘：根据游标（tracker）增量扫描单个 ES 索引，支持 PIT + search_after 分页。
+     *
+     * <p>用于正常任务执行流程的初始数据拉取，结果 → 证据打包 → AI 分析。
+     */
     public List<Object> executeDeltaMine(String index, Long taskConfigId, Long taskExecutionId) {
         MDC.put("taskId", String.valueOf(taskConfigId));
         MDC.put("executionId", String.valueOf(taskExecutionId));
@@ -287,6 +312,7 @@ public class DeltaMiningExecutor {
         });
     }
 
+    /** 异步版增量挖掘，通过线程池提交，避免阻塞主线程 */
     public CompletableFuture<List<Object>> executeDeltaMineAsync(
             String index, Long taskConfigId, Long taskExecutionId) {
         return CompletableFuture.supplyAsync(

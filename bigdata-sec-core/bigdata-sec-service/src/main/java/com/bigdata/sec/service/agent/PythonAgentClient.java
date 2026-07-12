@@ -15,6 +15,16 @@ import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
+/**
+ * Python AI Agent 客户端，调用外部 LLM 驱动的 Agent 进行安全分析。
+ *
+ * <p>两种模式：
+ * <ul>
+ *   <li>正常模式：调用 Python 脚本运行 LLM 分析（需要 API key）</li>
+ *   <li>降级模式：Python 脚本不存在或执行失败时，返回 mock 分析结果</li>
+ * </ul>
+ * <p>读取 GZip 或纯文本 JSON Lines 格式的证据文件，最多取前 maxEvents 条送入 Agent。
+ */
 @Service
 public class PythonAgentClient {
 
@@ -27,6 +37,12 @@ public class PythonAgentClient {
     @Value("${python.agent.max-events:50}")
     private int maxEvents;
 
+    /**
+     * 调用 Python Agent 分析证据文件。
+     *
+     * <p>步骤：读取证据 → 采样 → 构建输入 JSON → 调用 Python 子进程 → 解析结果。
+     * 若 Python 脚本不可用或调用失败，自动降级为 mock 分析。
+     */
     public Map<String, Object> analyze(Long taskId, String indexType, Path evidenceFile, int totalEvents) {
         try {
             List<Map<String, Object>> events = readEvidence(evidenceFile);
@@ -108,6 +124,7 @@ public class PythonAgentClient {
         return null;
     }
 
+    /** 返回 mock 分析结果（降级模式，无 LLM 调用） */
     private Map<String, Object> fallbackAnalysis(Long taskId, String indexType, int totalEvents) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("THREAT_SUMMARY", String.format(

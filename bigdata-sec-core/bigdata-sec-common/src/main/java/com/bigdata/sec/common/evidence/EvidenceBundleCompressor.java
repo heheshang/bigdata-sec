@@ -13,6 +13,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.zip.GZIPOutputStream;
 
+/**
+ * 证据打包压缩器：将事件列表压缩为 GZip JSON Lines 格式。
+ *
+ * <p>支持去重（委托 EvidenceFieldFilter）、字段裁剪和压缩比估算。
+ * 输出路径格式：{outputDir}/evidence_{taskId}_{indexType}_{yyyyMMdd}.jsonl.gz
+ */
 public class EvidenceBundleCompressor {
 
     private static final Logger log = LoggerFactory.getLogger(EvidenceBundleCompressor.class);
@@ -25,6 +31,11 @@ public class EvidenceBundleCompressor {
         this.filter = filter;
     }
 
+    /**
+     * 压缩事件列表为 JSON Lines 格式的 GZip 文件。
+     *
+     * <p>每条记录先经 EvidenceFieldFilter 去重 + 字段裁剪，再写入压缩流。
+     */
     public String compressToJsonLines(List<Map<String, Object>> records, Path outputDir, String taskId, String indexType) throws IOException {
         Files.createDirectories(outputDir);
 
@@ -50,6 +61,7 @@ public class EvidenceBundleCompressor {
         return outFile.toString();
     }
 
+    /** 估算过滤后的压缩比（用于日志和监控） */
     public long estimateCompressionRatio(List<Map<String, Object>> records) {
         if (records.isEmpty()) return 0;
         long rawSize = records.stream()

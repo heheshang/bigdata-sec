@@ -25,6 +25,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * 任务配置中心 Service，管理任务 CRUD、执行记录、分析报告与手工审核。
+ *
+ * <p>核心职责：
+ * <ul>
+ *   <li>创建/查询/列表任务配置（TaskConfig）</li>
+ *   <li>查询任务执行记录与状态引擎（通过 5 个 JPA Repository）</li>
+ *   <li>创建分析报告（AnalysisReport）及下钻报告追加（jsonb_set 原生 SQL）</li>
+ *   <li>手工审核：approve（标记 SUCCESS）/ dismiss（记录反馈 + 标记 FAILED）</li>
+ *   <li>高风险实体提取（从 raw_result JSON 中解析）</li>
+ * </ul>
+ */
 @Service
 public class TaskConfigService {
 

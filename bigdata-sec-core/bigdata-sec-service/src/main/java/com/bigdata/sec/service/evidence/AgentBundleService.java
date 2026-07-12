@@ -16,16 +16,16 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Orchestrates the processing of agent bundles produced by the Airflow mining pipeline.
+ * Agent Bundle 处理 Service：读取 HDFS/本地 Bundle → 合并 → AI 分析 → 持久化报告。
  *
- * <p>When the Airflow DAG completes, this service:
+ * <p>由 Airflow DAG 完成后触发，流程：
  * <ol>
- *   <li>Reads all bundles from HDFS (or local dev filesystem) via {@link HdfsBundleReader}</li>
- *   <li>Merges bundle data into a consolidated input for the Python AI agent</li>
- *   <li>Calls {@link PythonAgentClient} to perform AI threat analysis</li>
- *   <li>Saves the analysis report via {@link TaskConfigService}</li>
- *   <li>Updates the task execution status</li>
+ *   <li>HdfsBundleReader 读取所有 Bundle 数据</li>
+ *   <li>prepareMergedInput 合并为结构化输入（含时间线、统计信息）</li>
+ *   <li>PythonAgentClient 执行 AI 威胁分析</li>
+ *   <li>TaskConfigService 保存报告并更新执行状态</li>
  * </ol>
+ * <p>降级策略：Bundle 为空或 AI 失败时生成 fallback 报告并标记 PENDING_MANUAL_REVIEW。
  */
 @Service
 public class AgentBundleService {
@@ -46,10 +46,10 @@ public class AgentBundleService {
     }
 
     /**
-     * Process bundles for a given task: read, merge, analyze, and persist the report.
+     * 处理任务对应的所有 Agent Bundle：读取、合并、AI 分析、持久化。
      *
-     * @param taskId       the Airflow task identifier (used as bundle subdirectory name)
-     * @param executionId  the task_execution database ID (may be null if not yet created)
+     * @param taskId      Airflow 任务标识（作为 Bundle 子目录名）
+     * @param executionId  task_execution 数据库 ID（可为 null）
      */
     public void processBundles(String taskId, Long executionId) {
         log.info("Processing bundles for task: {} (executionId: {})", taskId, executionId);
@@ -136,9 +136,7 @@ public class AgentBundleService {
 
     // ---- Private helpers ----
 
-    /**
-     * Merge multiple bundles into a consolidated structured input for the AI agent.
-     */
+    /** 合并多个 Bundle 为 AI Agent 的结构化输入（含时间线截断） */
     private Map<String, Object> prepareMergedInput(String taskId, List<AgentBundle> bundles) {
         Map<String, Object> input = new LinkedHashMap<>();
         input.put("task_id", taskId);
@@ -197,10 +195,7 @@ public class AgentBundleService {
         return input;
     }
 
-    /**
-     * Resolve the primary index type from a list of bundles.
-     * Returns "multi" if multiple source indices are present.
-     */
+    /** 从 Bundle 列表解析主索引类型（多个来源时返回 "multi"） */
     private String resolvePrimaryIndexType(List<AgentBundle> bundles) {
         Set<String> types = bundles.stream()
             .map(AgentBundle::getSourceIndex)
@@ -211,9 +206,7 @@ public class AgentBundleService {
         return "multi";
     }
 
-    /**
-     * Extract threat level from AI analysis result.
-     */
+    /** 从 AI 分析结果中提取威胁等级（CRITICAL/HIGH/MEDIUM/LOW） */
     private String extractThreatLevel(Map<String, Object> analysis) {
         String risk = (String) analysis.getOrDefault("RISK_ASSESSMENT", "");
         if (risk.toUpperCase().contains("CRITICAL")) return "CRITICAL";
@@ -222,9 +215,7 @@ public class AgentBundleService {
         return "LOW";
     }
 
-    /**
-     * Update task execution status based on analysis result.
-     */
+    /** 根据 AI 分析结果更新任务执行状态（SUCCESS 或 PENDING_MANUAL_REVIEW） */
     private void updateExecutionStatus(Long executionId, Map<String, Object> analysis) {
         try {
             boolean fallback = Boolean.TRUE.equals(analysis.get("fallback"));
@@ -249,9 +240,7 @@ public class AgentBundleService {
         }
     }
 
-    /**
-     * Create a fallback report when AI analysis cannot be completed.
-     */
+    /** 创建降级报告（AI 分析不可用时的兜底策略） */
     private void createFallbackReport(String taskId, Long executionId, String reason) {
         if (executionId == null || executionId <= 0) {
             log.warn("Invalid executionId, cannot create fallback report for task {}", taskId);
