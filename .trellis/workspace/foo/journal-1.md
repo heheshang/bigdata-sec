@@ -114,3 +114,36 @@
 
 ### Testing
 - 343 passed, 6 skipped (100% pass rate)
+
+
+## Session 3: JDBC→JPA migration, ES auto-config, 19-index E2E test
+
+**Date**: 2026-07-12
+**Task**: JDBC→JPA migration, ES auto-config, 19-index E2E test
+**Branch**: `main`
+
+### Summary
+
+Extracted JdbcTemplate into @Repository classes, migrated 5 service tables to JPA @Entity + JpaRepository, replaced EsClientConfig with spring-boot-starter-data-elasticsearch auto-config, ran 19-index E2E test (all LLM analyses completed), added @EnableJpaRepositories/@EntityScan fix, cleaned up unused JDBC repos
+
+### Main Changes
+
+- Detailed change bullets were not supplied; see the summary above.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3063a1bd0a7629c8c9f62d6041e161e6c6e17827` | (see git log) |
+
+### Testing
+
+- Validation was not recorded for this session.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- None - task complete
