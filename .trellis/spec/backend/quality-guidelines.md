@@ -211,6 +211,38 @@ load_dotenv()  # depends on CWD — breaks when called from other dirs
 
 **Pattern from**: `bigdata_sec/agent/run_agent.py:main()`
 
+### Gotcha: Don't Accept Parameters You Don't Use
+
+When a method accepts a parameter, use it — or remove it. A parameter that's accepted but silently ignored:
+- Misleads callers into thinking they're getting scoped behavior
+- Hides bugs (e.g., data filtered by taskConfigId only when it should be per-index)
+- Breeds dead code that's hard to detect
+
+**Example**: `DeltaMiningTracker.getLastRun(String index, Long taskConfigId)` accepted `index` but the SQL query only filtered by `taskConfigId`. The `task_execution` table already stored `index_type`, so the fix was to normalize the ES wildcard (`sec-host-*` → `host`) and add it to the WHERE clause.
+
+```java
+// Before: index accepted but ignored
+public Instant findLastSuccessDeltaCursor(Long taskConfigId) {
+    String sql = "SELECT es_delta_cursor FROM task_execution " +
+                 "WHERE task_config_id = ? AND status = 'SUCCESS' ...";
+    return jdbc.query(sql, ..., taskConfigId);
+}
+
+// After: index normalized and used in filter
+public Instant findLastSuccessDeltaCursor(String index, Long taskConfigId) {
+    String indexType = index.replaceAll("^sec-|-\\*$", "");
+    String sql = "SELECT es_delta_cursor FROM task_execution " +
+                 "WHERE task_config_id = ? AND index_type = ? AND status = 'SUCCESS' ...";
+    return jdbc.query(sql, ..., taskConfigId, indexType);
+}
+```
+
+**Why**: Silent parameter omission causes subtle data correctness bugs — the cursor might be from a different index pattern than the one being queried.
+
+**Pattern from**: `DeltaMiningRepository.findLastSuccessDeltaCursor()`
+
+---
+
 ### Java JDBC Service-Repository Pattern
 
 All JDBC database operations in Java MUST go through the corresponding Service + Repository layers. Direct JDBC calls from controllers, agents, or other higher-level components are forbidden.
