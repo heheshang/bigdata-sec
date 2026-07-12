@@ -1,6 +1,5 @@
-# Incr1 — Basic CI Pipeline
-# Triggers: push to main, pull_request to main
-# Jobs: Java compile+test, Python lint+test, E2E smoke (placeholder)
+# Incr6 — CI/CD-容器化-安全加固
+# Jobs: Java compile+test, Python lint+test+audit, Docker build+scan, E2E integration
 
 name: CI
 
@@ -34,14 +33,12 @@ jobs:
 
       - name: Compile bigdata-sec-core
         run: mvn clean compile -pl bigdata-sec-core -am --no-transfer-progress
-        working-directory: ./
 
       - name: Test bigdata-sec-core
         run: mvn test -pl bigdata-sec-core -am --no-transfer-progress
-        working-directory: ./
 
   python:
-    name: Python Lint & Test
+    name: Python Lint, Test & Audit
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -56,7 +53,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e bigdata-sec-python
-          pip install flake8 pytest
+          pip install flake8 pytest pip-audit gitleaks
 
       - name: Lint with flake8
         run: flake8 bigdata_sec/ --count --select=E9,F63,F7,F82 --show-source --statistics
@@ -66,40 +63,99 @@ jobs:
         run: python -m pytest tests/ -v --tb=short
         working-directory: bigdata-sec-python
 
-  e2e-smoke:
-    name: E2E Smoke Test (placeholder)
-    needs: [java, python]
+      - name: pip-audit dependency scan
+        run: pip-audit --desc on -r bigdata-sec-python/requirements.txt
+
+      - name: Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  docker:
+    name: Docker Build & Scan
+    needs: [java]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK ${{ env.JAVA_VERSION }}
-        uses: actions/setup-java@v4
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build API image
+        uses: docker/build-push-action@v6
         with:
-          java-version: ${{ env.JAVA_VERSION }}
-          distribution: temurin
-          cache: maven
+          context: .
+          file: bigdata-sec-core/bigdata-sec-api/Dockerfile
+          load: true
+          tags: bigdata-sec-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-      - name: Set up Python ${{ env.PYTHON_VERSION }}
-        uses: actions/setup-python@v5
+      - name: Build Python image
+        uses: docker/build-push-action@v6
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
+          context: bigdata-sec-python
+          file: bigdata-sec-python/Dockerfile
+          load: true
+          tags: bigdata-sec-python:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e bigdata-sec-python
-          mvn clean compile -pl bigdata-sec-core -am --no-transfer-progress
+      - name: Build Spark image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: bigdata-sec-spark/Dockerfile
+          load: true
+          tags: bigdata-sec-spark:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-      - name: E2E Smoke — placeholder
+      - name: Run Trivy vulnerability scanner on API image
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: bigdata-sec-api:ci
+          format: table
+          exit-code: 1
+          severity: CRITICAL
+
+      - name: Run Trivy vulnerability scanner on Python image
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: bigdata-sec-python:ci
+          format: table
+          exit-code: 1
+          severity: CRITICAL
+
+  e2e:
+    name: E2E Integration Test
+    needs: [docker]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Start services
         run: |
-          echo "E2E smoke — requires docker services (PG, ES, Airflow)"
-          echo "Skipped in CI until Docker-based integration test environment is available."
-          python -c "
-          import json, sys
-          print('E2E smoke check: python modules importable')
-          from bigdata_sec.report.report_generator import ReportGenerator
-          from bigdata_sec.agent.models import SecurityEvent, StructuredInput
-          print('All core Python modules importable — smoke check passed')
-          "
+          docker compose -f docker/docker-compose.yml up -d postgres elasticsearch api
+          echo "Waiting for services to be healthy..."
+          until curl -sf http://localhost:8080/actuator/health > /dev/null 2>&1; do
+            sleep 5
+          done
+          echo "API is healthy"
+
+      - name: Verify API endpoints
+        run: |
+          curl -f http://localhost:8080/api/v1/tasks
+          echo "E2E smoke test passed"
+
+      - name: Cleanup
+        if: always()
+        run: docker compose -f docker/docker-compose.yml down -v
