@@ -2,6 +2,7 @@ package com.bigdata.sec.spark.jobs
 
 import com.bigdata.sec.spark.pipeline._
 import org.apache.spark.sql.SparkSession
+import org.slf4j.LoggerFactory
 
 case class JobConfig(
   taskId: Long = 0,
@@ -14,12 +15,16 @@ case class JobConfig(
 
 object LogMiningJob {
 
+  private val log = LoggerFactory.getLogger(getClass)
+
   def main(args: Array[String]): Unit = {
     val config = parseArgs(args)
     if (config.taskId == 0) {
-      System.err.println("Usage: LogMiningJob --taskId <id> --indexType <type> [--sourcePath <path>] [--basePath <path>]")
+      log.error("Usage: LogMiningJob --taskId <id> --indexType <type> [--sourcePath <path>] [--basePath <path>]")
       System.exit(1)
     }
+
+    log.info(s"Spark job starting: taskId=${config.taskId} indexType=${config.indexType} sourcePath=${config.sourcePath} master=${config.master}")
 
     var spark: SparkSession = null
     try {
@@ -49,16 +54,25 @@ object LogMiningJob {
       )
 
       val orchestrator = new PipelineOrchestrator()
+      log.info(s"Pipeline execution start: ${pipeline.stages.size} stages")
       val results = orchestrator.execute(ctx, pipeline)
 
       results.foreach { r =>
-        println(s"[${if (r.error.isEmpty) "OK" else "FAIL"}] rows=${r.rowCount} ${r.error.getOrElse("")}")
+        if (r.error.isEmpty) {
+          log.info(s"Stage result OK: rows=${r.rowCount}")
+        } else {
+          log.warn(s"Stage result FAIL: rows=${r.rowCount} error=${r.error.getOrElse("")}")
+        }
       }
 
       val hasErrors = results.exists(_.error.isDefined)
+      log.info(s"Spark job finished: taskId=${config.taskId} hasErrors=$hasErrors")
       if (hasErrors) System.exit(2)
     } finally {
-      if (spark != null) spark.stop()
+      if (spark != null) {
+        log.info("Stopping Spark session")
+        spark.stop()
+      }
     }
   }
 

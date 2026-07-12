@@ -1,5 +1,7 @@
 package com.bigdata.sec.common.evidence;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
@@ -9,6 +11,8 @@ import java.util.*;
 
 @Component
 public class EvidenceFieldFilter {
+
+    private static final Logger log = LoggerFactory.getLogger(EvidenceFieldFilter.class);
 
     private static final Set<String> CORE_FIELDS = Set.of(
         "@timestamp", "device_id", "event_type", "risk_level",
@@ -42,7 +46,10 @@ public class EvidenceFieldFilter {
             if (source.containsKey(field)) {
                 Object val = source.get(field);
                 String hash = sha256(String.valueOf(val) + field);
-                if (contentDedup.containsKey(hash)) return true;
+                if (contentDedup.containsKey(hash)) {
+                    log.debug("Dedup hit: field={} hash={}", field, hash);
+                    return true;
+                }
                 contentDedup.put(hash, Boolean.TRUE);
             }
         }
@@ -50,6 +57,7 @@ public class EvidenceFieldFilter {
     }
 
     public void resetDedup() {
+        log.info("Resetting dedup cache: size={}", contentDedup.size());
         contentDedup.clear();
     }
 

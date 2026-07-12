@@ -12,6 +12,7 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -222,10 +223,17 @@ public class DeltaMiningExecutor {
     }
 
     public List<Object> executeDeltaMine(String index, Long taskConfigId, Long taskExecutionId) {
+        MDC.put("taskId", String.valueOf(taskConfigId));
+        MDC.put("executionId", String.valueOf(taskExecutionId));
+        long startTime = System.currentTimeMillis();
+        log.info("ES delta mine start: index={} taskConfigId={}", index, taskConfigId);
+
         return circuitBreaker.executeSupplier(() -> {
             try {
                 Instant since = tracker.getLastRun(index, taskConfigId);
+                boolean isFullScan = (since == null);
                 if (since == null) since = Instant.EPOCH;
+                log.info("Delta mine cursor: {} (fullScan={})", since, isFullScan);
 
                 String pitId = esClient.openPointInTime(
                     OpenPointInTimeRequest.of(r -> r.index(index).keepAlive(PIT_KEEP_ALIVE))
@@ -236,6 +244,7 @@ public class DeltaMiningExecutor {
                     List<FieldValue> searchAfter = null;
                     JsonData sinceJson = JsonData.of(since.toString());
                     int emptyPages = 0;
+                    int totalPages = 0;
 
                     while (true) {
                         SearchRequest.Builder reqBuilder = new SearchRequest.Builder()
@@ -256,12 +265,16 @@ public class DeltaMiningExecutor {
                             continue;
                         }
                         emptyPages = 0;
+                        totalPages++;
 
                         allHits.addAll(hits.stream().map(Hit::source).toList());
                         searchAfter = hits.get(hits.size() - 1).sort();
                     }
 
                     tracker.recordRun(taskExecutionId, Instant.now());
+                    long elapsed = System.currentTimeMillis() - startTime;
+                    log.info("ES delta mine done: index={} hits={} pages={} elapsed={}ms",
+                        index, allHits.size(), totalPages, elapsed);
                     return allHits;
                 } finally {
                     esClient.closePointInTime(
@@ -269,6 +282,7 @@ public class DeltaMiningExecutor {
                     );
                 }
             } catch (IOException e) {
+                log.error("ES delta mining failed for index: {}", index, e);
                 throw new RuntimeException("ES delta mining failed for index: " + index, e);
             }
         });

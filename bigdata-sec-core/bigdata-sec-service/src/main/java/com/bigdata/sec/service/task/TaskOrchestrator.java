@@ -7,6 +7,7 @@ import com.bigdata.sec.service.agent.PythonAgentClient;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Async;
@@ -55,6 +56,8 @@ public class TaskOrchestrator {
 
     @Async("taskExecutor")
     public CompletableFuture<Long> executeTask(Long taskConfigId) {
+        MDC.put("taskId", String.valueOf(taskConfigId));
+        long startTime = System.currentTimeMillis();
         log.info("Starting task execution: {}", taskConfigId);
         try {
             Map<String, Object> config = jdbc.queryForMap(
@@ -65,6 +68,7 @@ public class TaskOrchestrator {
             Long executionId = jdbc.queryForObject(
                 "INSERT INTO task_execution (task_config_id, status, started_at, created_at) " +
                 "VALUES (?, 'RUNNING', now(), now()) RETURNING id", Long.class, taskConfigId);
+            MDC.put("executionId", String.valueOf(executionId));
 
             jdbc.update("UPDATE task_execution SET status = 'RUNNING', started_at = now(), " +
                 "status_changed_at = now() WHERE id = ?", executionId);
@@ -73,7 +77,7 @@ public class TaskOrchestrator {
                 taskType, executionId);
 
             List<Object> hits = miningExecutor.executeDeltaMine(indexName, taskConfigId, executionId);
-            log.info("Delta mining returned {} hits for task {}", hits.size(), taskConfigId);
+            log.info("Delta mining returned {} hits for task {} (type={})", hits.size(), taskConfigId, taskType);
 
             EvidenceBundleCompressor compressor = new EvidenceBundleCompressor(evidenceFilter);
             String evidencePath = compressor.compressToJsonLines(
@@ -116,6 +120,8 @@ public class TaskOrchestrator {
                 log.info("Task {} completed successfully", taskConfigId);
             }
 
+            long elapsed = System.currentTimeMillis() - startTime;
+            log.info("Task {} completed in {}ms", taskConfigId, elapsed);
             return CompletableFuture.completedFuture(taskConfigId);
         } catch (Exception e) {
             log.error("Task execution failed: {}", taskConfigId, e);
@@ -123,6 +129,8 @@ public class TaskOrchestrator {
                 "finished_at = now() WHERE task_config_id = ? AND status = 'RUNNING'",
                 e.getMessage(), taskConfigId);
             return CompletableFuture.failedFuture(e);
+        } finally {
+            MDC.clear();
         }
     }
 
@@ -155,6 +163,8 @@ public class TaskOrchestrator {
     private void triggerDrillDown(Long taskConfigId, Long parentExecutionId,
                                     Map<String, Object> analysis, String taskType,
                                     String threatLevel, Map<String, Object> config) {
+        MDC.put("taskId", "drill-" + taskConfigId);
+        MDC.put("executionId", String.valueOf(parentExecutionId));
         try {
             List<DeltaMiningExecutor.EntityFilter> entities = extractEntitiesFromAnalysis(analysis);
             if (entities.isEmpty()) {
@@ -281,9 +291,11 @@ public class TaskOrchestrator {
     }
 
     public void cancelTask(Long taskExecutionId, String pipelineId) {
+        MDC.put("taskId", "cancel-" + taskExecutionId);
         log.warn("Cancelling task: {} (pipeline: {})", taskExecutionId, pipelineId);
         sparkJobKiller.killByAppId(pipelineId);
         jdbc.update("UPDATE task_execution SET status = 'CANCELLED', finished_at = now() WHERE id = ?",
             taskExecutionId);
+        MDC.clear();
     }
 }

@@ -4,11 +4,15 @@ import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.Time;
 import org.elasticsearch.client.Request;
 import org.elasticsearch.client.RestClient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
 
 public class EsIndexManager {
+
+    private static final Logger log = LoggerFactory.getLogger(EsIndexManager.class);
 
     private final ElasticsearchClient client;
     private final RestClient lowClient;
@@ -23,6 +27,7 @@ public class EsIndexManager {
             Request req = new Request("PUT", "/_index_template/" + name);
             req.setJsonEntity(new String(mappingJson.readAllBytes()));
             lowClient.performRequest(req);
+            log.info("Index template applied: {}", name);
         }
     }
 
@@ -31,6 +36,7 @@ public class EsIndexManager {
             Request req = new Request("PUT", "/_ilm/policy/" + name);
             req.setJsonEntity(new String(policyJson.readAllBytes()));
             lowClient.performRequest(req);
+            log.info("ILM policy applied: {}", name);
         }
     }
 
@@ -42,10 +48,14 @@ public class EsIndexManager {
                 .index(indexName)
                 .aliases(alias, a -> a.isWriteIndex(true))
             );
+            log.info("Index bootstrapped: {} -> {}", alias, indexName);
+        } else {
+            log.debug("Index already exists: {}", indexName);
         }
     }
 
     public void rollover(String alias) throws Exception {
+        log.info("Rollover requested for alias: {}", alias);
         client.indices().rollover(r -> r
             .alias(alias)
             .conditions(c -> c

@@ -32,17 +32,26 @@ class LLMAgent:
 
     def analyze_threats(self, structured_input: StructuredInput) -> dict:
         prompt = self._build_prompt(structured_input)
+        logger.info("LLM analyze start: task_id=%s events=%s total=%s",
+                    structured_input.task_id,
+                    len(structured_input.events),
+                    structured_input.total_events)
 
         last_error = None
         for attempt in range(self.RETRY_MAX):
             try:
+                attempt_start = time.time()
                 response = self.client.messages.create(
                     model=self.model,
                     max_tokens=4096,
                     timeout=120,
                     messages=[{"role": "user", "content": prompt}]
                 )
-                return self._parse_response(response.content[0].text)
+                llm_elapsed = time.time() - attempt_start
+                result = self._parse_response(response.content[0].text)
+                logger.info("LLM success: attempt=%d/%d elapsed=%.2fs sections=%d",
+                            attempt + 1, self.RETRY_MAX, llm_elapsed, len(result))
+                return result
             except Exception as e:
                 last_error = e
                 if attempt < self.RETRY_MAX - 1:

@@ -1,0 +1,50 @@
+graph TB
+    subgraph DOCKER["Docker Compose — Infrastructure Services"]
+        PG[("PostgreSQL 16<br/>:5432<br/>bigdata_sec")]
+        ES[("Elasticsearch 8.11<br/>:9200 / :9300<br/>xpack.security=off")]
+        PROM["Prometheus v2.45<br/>:9090"]
+        GRAF["Grafana 10.2<br/>:3000"]
+    end
+
+    subgraph AIRFLOW["Docker Compose — Airflow"]
+        APG[("Airflow DB<br/>PostgreSQL 16<br/>:5433")]
+        AW["Airflow Webserver<br/>:8080"]
+        AS["Airflow Scheduler"]
+        DAGS["DAGs Volume<br/>threat_hunt_pipeline.py"]
+        AS --> AW
+        APG --> AS
+        AW -->|"REST /api/v1/dags"| JAVA_API
+    end
+
+    subgraph HOST["Host Services (native)"]
+        JAVA_API["Java API<br/>Spring Boot 3.2<br/>Port 8080<br/>bigdata-sec-api"]
+        PYTHON_AI["Python AI Agent<br/>Claude API<br/>bigdata-sec-python"]
+        PYS_BF["PySpark Job<br/>Mining Diff + Bloom Filter<br/>bigdata-sec-python"]
+        SPARK_JOB["Scala Spark<br/>LogMiningJob<br/>bigdata-sec-spark"]
+    end
+
+    subgraph EXTERNAL["External"]
+        CLAUDE["Claude API<br/>anthropic"]
+        USER["Operator / REST Client"]
+        YARN["YARN Cluster<br/>(prod only)"]
+    end
+
+    USER -->|"POST /api/v1/tasks"| JAVA_API
+    JAVA_API -->|JDBC| PG
+    JAVA_API -->|"ES REST"| ES
+    JAVA_API -->|"subprocess"| PYTHON_AI
+    PYTHON_AI -->|"HTTPS"| CLAUDE
+    SPARK_JOB --> YARN
+    PYS_BF -->|"spark-submit"| SPARK_JOB
+    
+    JAVA_API -->|"Micrometer"| PROM
+    PROM --> GRAF
+
+    DOCKER -.->|"host.docker.internal:8080"| JAVA_API
+    AIRFLOW -.->|"host.docker.internal:8080"| JAVA_API
+    JAVA_API -.->|"localhost"| HOST
+
+    style DOCKER fill:#e3f2fd
+    style AIRFLOW fill:#f3e5f5
+    style HOST fill:#e8f5e9
+    style EXTERNAL fill:#fff3e0

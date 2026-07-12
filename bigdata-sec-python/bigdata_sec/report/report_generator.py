@@ -1,8 +1,11 @@
 import json
+import logging
 from datetime import datetime
 from typing import List, Optional
 
 from bigdata_sec.report.templates.markdown_template import render
+
+logger = logging.getLogger(__name__)
 
 
 class ReportGenerator:
@@ -60,6 +63,8 @@ class ReportGenerator:
             )
             report["evidence_count"] = total
 
+        logger.info("Report built: task_id=%s title=%s evidence_count=%s",
+                    report.get("task_id"), report.get("title"), report.get("evidence_count"))
         return report
 
     def _build_cross_index_chain(self, bundles: list) -> List[dict]:

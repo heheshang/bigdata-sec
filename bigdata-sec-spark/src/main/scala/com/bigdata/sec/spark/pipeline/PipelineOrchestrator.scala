@@ -1,14 +1,17 @@
 package com.bigdata.sec.spark.pipeline
 
 import org.apache.spark.sql.{Dataset, Row}
+import org.slf4j.LoggerFactory
 
 import scala.util.{Failure, Success, Try}
 
 class PipelineOrchestrator {
 
+  private val log = LoggerFactory.getLogger(getClass)
   private val defaultBackoffs = Seq(1, 5, 15)
 
   def execute(ctx: PipelineContext, config: PipelineConfig): List[PipelineResult] = {
+    log.info(s"Pipeline execute: taskId=${ctx.taskId} indexType=${ctx.indexType} stages=${config.stages.map(_.name)}")
     val stages = config.stages.zipWithIndex
     stages.foldLeft(List.empty[PipelineResult]) { case (results, (stage, idx)) =>
       val lastData = results.lastOption.flatMap(_.data)
@@ -23,9 +26,10 @@ class PipelineOrchestrator {
           val msg = s"Stage '${stage.name}' produced 0 rows"
           config.onZeroRows match {
             case AbortOnZeroRows =>
+              log.warn(s"Zero rows in stage '${stage.name}', aborting pipeline")
               return results :+ result.copy(rowCount = count, error = Some(msg))
             case WarnOnZeroRows =>
-              println(s"[WARN] $msg — continuing")
+              log.warn(s"Zero rows in stage '${stage.name}', continuing")
             case SkipOnZeroRows =>
           }
         }
@@ -53,6 +57,7 @@ class PipelineOrchestrator {
     for (attempt <- 0 until stage.maxRetries) {
       if (attempt > 0) {
         val backoff = if (attempt - 1 < defaultBackoffs.length) defaultBackoffs(attempt - 1) else 30
+        log.info(s"Retry ${attempt + 1} for stage '${stage.name}': backoff=${backoff}s")
         Thread.sleep(backoff * 1000L)
       }
       Try {
@@ -61,17 +66,21 @@ class PipelineOrchestrator {
         val elapsed = System.currentTimeMillis() - start
         (result, elapsed)
       } match {
-        case Success((result, _)) =>
+        case Success((result, elapsed)) =>
+          val rowCount = result.data.map(_.count()).getOrElse(0L)
+          log.info(s"Stage '${stage.name}' completed: attempt=${attempt + 1} rows=$rowCount elapsed=${elapsed}ms")
           return PipelineResult(
             data = result.data,
-            rowCount = result.data.map(_.count()).getOrElse(0L),
+            rowCount = rowCount,
             error = None,
             checkpointPath = if (stage.checkpointable) Some(ctx.stagePath(stage.name)) else None
           )
         case Failure(e) =>
           lastError = Some(e.getMessage)
+          log.warn(s"Stage '${stage.name}' attempt ${attempt + 1} failed: ${e.getMessage}")
       }
     }
+    log.error(s"Stage '${stage.name}' failed after ${stage.maxRetries} attempts: ${lastError.getOrElse("unknown")}")
     PipelineResult(data = None, rowCount = 0, error = lastError)
   }
 }

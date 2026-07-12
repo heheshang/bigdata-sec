@@ -86,13 +86,23 @@ public class HdfsBundleReader {
      */
     private List<AgentBundle> readBundleFile(Path file) throws IOException {
         String content = Files.readString(file, StandardCharsets.UTF_8).trim();
-        if (content.isBlank()) return Collections.emptyList();
+        if (content.isBlank()) {
+            log.debug("Empty bundle file: {}", file);
+            return Collections.emptyList();
+        }
 
         if (content.startsWith("[")) {
-            return MAPPER.readValue(content, new TypeReference<List<AgentBundle>>() {});
+            List<AgentBundle> bundles = MAPPER.readValue(content, new TypeReference<List<AgentBundle>>() {});
+            log.debug("Read {} bundles from array file: {}", bundles.size(), file);
+            return bundles;
         }
 
         AgentBundle bundle = MAPPER.readValue(content, AgentBundle.class);
-        return bundle != null ? List.of(bundle) : Collections.emptyList();
+        if (bundle != null) {
+            log.debug("Read single bundle from file: {}", file);
+            return List.of(bundle);
+        }
+        log.debug("Empty bundle content in file: {}", file);
+        return Collections.emptyList();
     }
 }

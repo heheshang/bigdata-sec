@@ -10,8 +10,8 @@ from bigdata_sec.agent.llm_agent import LLMAgent
 from bigdata_sec.agent.structurizer import Structurizer
 
 logging.basicConfig(
-    level=logging.WARNING,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] [%(task_id)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("run_agent")
 
@@ -108,6 +108,8 @@ def run_rule_analysis(structured_input: dict) -> dict:
 
 
 def main():
+    import time as time_module
+    start_ts = time_module.time()
     args = parse_args()
 
     try:
@@ -116,14 +118,27 @@ def main():
         logger.error("Invalid JSON input: %s", e)
         sys.exit(1)
 
+    task_id = raw.get("task_id", "?")
+    index_type = raw.get("index_type", "?")
+    total_events = raw.get("total_events", 0)
+    logger.info("Agent start: task_id=%s index=%s total_events=%s",
+                task_id, index_type, total_events,
+                extra={"task_id": task_id})
+
     structured_input = build_structured_input(raw)
 
     analysis = run_llm_analysis(structured_input)
     if analysis is None:
+        logger.info("LLM unavailable, using rule-based fallback", extra={"task_id": task_id})
         analysis = run_rule_analysis(structured_input)
 
     checker = AnalysisResultChecker()
     analysis["requires_manual_review"] = checker.requires_review(analysis)
+
+    elapsed = time_module.time() - start_ts
+    logger.info("Agent done: task_id=%s elapsed=%.2fs requires_review=%s",
+                task_id, elapsed, analysis.get("requires_manual_review"),
+                extra={"task_id": task_id})
 
     print(json.dumps(analysis, default=str))
 

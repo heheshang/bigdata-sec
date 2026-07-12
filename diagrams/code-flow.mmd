@@ -1,0 +1,96 @@
+graph TD
+    subgraph API["bigdata-sec-api"]
+        TC["TaskController<br/>createTask / startTask / reviewTask"]
+        CC["CallbackController<br/>handleCallback<br/>HMAC verify"]
+        RC["ReportController<br/>getReport / listReports"]
+        ID["IdempotencyInterceptor<br/>Idempotency-Key check"]
+    end
+
+    subgraph SERVICE["bigdata-sec-service"]
+        TO["TaskOrchestrator<br/>@Async executeTask<br/>triggerDrillDown"]
+        TCS["TaskConfigService<br/>CRUD · reviewExecution<br/>createReport"]
+        PAC["PythonAgentClient<br/>subprocess run_agent.py"]
+        HBR["HdfsBundleReader<br/>scan bundle dirs"]
+        ABS["AgentBundleService<br/>processBundles"]
+        AC["AirflowClient<br/>triggerDAG / pollRun"]
+        SJK["SparkJobKiller<br/>YARN REST Kill"]
+        TTW["TaskTimeoutWatcher<br/>5min scan timeouts"]
+    end
+
+    subgraph COMMON["bigdata-sec-common"]
+        DME["DeltaMiningExecutor<br/>PIT + search_after<br/>entity mine · circuit breaker"]
+        DMT["DeltaMiningTracker<br/>cursor persistence"]
+        EBC["EvidenceBundleCompressor<br/>jsonl.gz · field filter"]
+        EFF["EvidenceFieldFilter<br/>13 core fields · dedup"]
+        EIM["EsIndexManager<br/>template/ILM/alias"]
+    end
+
+    subgraph SPARK["bigdata-sec-spark"]
+        LMJ["LogMiningJob<br/>CLI entry"]
+        PO["PipelineOrchestrator<br/>stage orchestration"]
+        DS["DefaultStages<br/>Ingest → Normalize → RuleMatch"]
+        HPB["HdfsPathBuilder<br/>path conventions"]
+    end
+
+    subgraph PYTHON["bigdata-sec-python"]
+        RA["run_agent.py<br/>CLI —— structured input → LLM"]
+        LA["LLMAgent<br/>Claude API · 3 retries"]
+        ACK["analyzer.py<br/>CrossIndexCorrelator<br/>AnalysisResultChecker"]
+        RG["report_generator.py<br/>ReportGenerator"]
+        MHD["mining_historical_diff.py<br/>PySpark · Bloom Filter"]
+        BG["bundle_generator.py<br/>entity grouping"]
+        LN["log_normalizer.py<br/>JSON/Syslog/Nginx parse"]
+    end
+
+    subgraph DAL["bigdata-sec-dal"]
+        FW["Flyway V1-V8<br/>DDL migrations"]
+    end
+
+    %% API → Service
+    TC --> TO
+    TC --> TCS
+    CC --> ABS
+    TC --> ID
+
+    %% Service → Common
+    TO --> DME
+    TO --> EBC
+    TO --> PAC
+    TO --> TCS
+    TO --> SJK
+    DME --> DMT
+    EBC --> EFF
+    ABS --> HBR
+    TCS --> FW
+
+    %% Service → Airflow
+    AC -.->|"not in active use"| TO
+
+    %% Common → ES/PG
+    DME -->|"PIT search_after"| ES["Elasticsearch"]
+    DMT -->|"cursor"| PG["PostgreSQL"]
+    TCS --> PG
+    EIM --> ES
+
+    %% Spark
+    LMJ --> PO --> DS
+    DS -->|"checkpoint"| HDFS["HDFS / Local FS"]
+    HPB --> HDFS
+
+    %% Python
+    RA --> LA
+    RA --> ACK
+    RA --> RG
+    MHD --> BG
+    LN -->|"preprocess"| MHD
+
+    %% Cross-layer
+    PAC -->|"subprocess"| RA
+    TO -->|"spark-submit"| LMJ
+
+    style API fill:#bbdefb
+    style SERVICE fill:#c8e6c9
+    style COMMON fill:#ffe0b2
+    style SPARK fill:#f3e5f5
+    style PYTHON fill:#ffccbc
+    style DAL fill:#d7ccc8

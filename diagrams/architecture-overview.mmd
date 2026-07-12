@@ -5,13 +5,16 @@ graph TB
     end
 
     subgraph AI["AI 研判应用层<br/>bigdata-sec-python"]
-        A1["LLM Agent<br/>Claude API 3.5 Sonnet"]
+        A1["LLM Agent<br/>Claude API"]
         A2["数据结构化<br/>Structurizer"]
         A3["跨索引关联<br/>CrossIndexCorrelator"]
         A4["报告生成<br/>ReportGenerator"]
         A5["威胁规则引擎<br/>ThreatRuleEngine"]
+        A6["差集挖掘脚本<br/>mining_historical_diff<br/>Bloom Filter"]
+        A7["Bundle 生成<br/>bundle_generator"]
         A1 --> A2 --> A3 --> A4
         A5 -.-> A2
+        A6 --> A7
     end
 
     subgraph BACKEND["后端服务调度层<br/>bigdata-sec-core"]
@@ -21,13 +24,17 @@ graph TB
         B4["超时监控<br/>TaskTimeoutWatcher"]
         B5["Spark/YARN Kill<br/>SparkJobKiller"]
         B6["幂等性拦截<br/>IdempotencyInterceptor"]
-        B7["Python 服务<br/>预处理·规则匹配"]
+        B7["Python Agent 客户端<br/>PythonAgentClient"]
+        B8["纵深下钻<br/>triggerDrillDown<br/>EntityMine + 二次 LLM"]
+        B9["分析师审核<br/>reviewExecution<br/>approve / dismiss"]
         B1 --> B2
         B2 --> B3
         B3 --> B4
         B3 --> B5
         B1 --> B6
-        B7 -.-> B2
+        B2 --> B7
+        B8 --> B2
+        B9 --> B2
     end
 
     subgraph COMPUTE["大数据计算层<br/>bigdata-sec-spark"]
@@ -36,29 +43,32 @@ graph TB
         C3["LogIngestStage<br/>JSON / Parquet 读取"]
         C4["FieldNormalizeStage<br/>字段标准化映射"]
         C5["RuleMatchStage<br/>风险过滤"]
-        C6["零行检测<br/>D4: AbortOnZeroRows"]
+        C6["零行检测<br/>AbortOnZeroRows"]
         C1 --> C2
         C2 --> C3 --> C4 --> C5
         C5 --> C6
     end
 
     subgraph STORAGE["检索存储层"]
-        D1["Elasticsearch 8.11<br/>Port 9200<br/>sec-host-* / sec-network-*<br/>sec-app-* / sec-audit-*"]
+        D1["Elasticsearch 8.11<br/>Port 9200<br/>18 索引模板<br/>sec-host · sec-network · sec-app<br/>sec-audit · sec-dns · sec-proxy<br/>sec-firewall · sec-container<br/>sec-kubernetes · sec-cloud<br/>+ 8 更多索引"]
         D2["差集增量挖掘<br/>DeltaMiningExecutor<br/>PIT + search_after"]
-        D3["证据压缩<br/>EvidenceBundleCompressor<br/>Parquet + Snappy"]
-        D4["HDFS 3.x<br/>按日期/任务/索引分层"]
+        D3["证据压缩<br/>EvidenceBundleCompressor<br/>jsonl.gz · 13 字段过滤"]
+        D4["HDFS 3.x / Local FS<br/>按日期/任务/索引分层"]
         D5["Circuit Breaker<br/>Resilience4j"]
+        D6["下钻实体挖掘<br/>executeEntityMine<br/>跨 18 索引 · 扩展时间窗口"]
         D1 --> D2
         D2 --> D3 --> D4
         D5 -.-> D2
+        D6 --> D2
     end
 
     subgraph PERSIST["持久化数据层<br/>PostgreSQL 16"]
         E1["task_config<br/>任务配置"]
-        E2["task_execution<br/>执行状态·游标"]
-        E3["analysis_report<br/>安全报告"]
+        E2["task_execution<br/>执行状态 · 游标 · 深度"]
+        E3["analysis_report<br/>安全报告 + drill_down_reports<br/>JSONB 合并字段"]
         E4["audit_log<br/>操作审计"]
         E5["task_idempotency<br/>幂等性(TTL 24h)"]
+        E6["analysis_feedback<br/>分析师驳回实体<br/>Incr5 新增"]
     end
 
     subgraph MONITOR["可观测性"]
@@ -74,9 +84,20 @@ graph TB
     AI -->|"AI 研判请求"| BACKEND
     BACKEND -->|"任务提交"| COMPUTE
     BACKEND -->|"ES 增量挖掘"| STORAGE
+    BACKEND -->|"下钻挖掘"| STORAGE
     COMPUTE -->|"结果写入"| STORAGE
     COMPUTE -->|"状态回写"| PERSIST
     BACKEND -->|"状态持久化"| PERSIST
+    BACKEND -->|"驳回实体"| PERSIST
+    BACKEND -->|"读取驳回"| PERSIST
     STORAGE -->|"查询检索"| COMPUTE
     STORAGE -->|"证据读取"| AI
     BACKEND -.->|"指标上报"| MONITOR
+
+    style USER fill:#fff9c4
+    style AI fill:#e1f5fe
+    style BACKEND fill:#c8e6c9
+    style COMPUTE fill:#f3e5f5
+    style STORAGE fill:#ffe0b2
+    style PERSIST fill:#d7ccc8
+    style MONITOR fill:#ffccbc

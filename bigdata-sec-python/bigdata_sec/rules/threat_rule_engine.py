@@ -1,8 +1,11 @@
+import logging
 import re
 from typing import Dict, List, Any, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from urllib.parse import unquote
+
+logger = logging.getLogger(__name__)
 
 THREAT_IPS: List[str] = [
     "10.0.0.1", "192.168.1.1",
@@ -191,12 +194,18 @@ def evaluate(log: Dict[str, Any]) -> List[ThreatMatch]:
     matches: List[ThreatMatch] = []
     for rule in BUILTIN_RULES:
         try:
-            matches.extend(rule(log))
-        except Exception:
-            pass
+            result = rule(log)
+            if result:
+                logger.info("Rule matched: %s (%s) severity=%d", result[0].rule_name, result[0].rule_id, result[0].severity)
+            matches.extend(result)
+        except Exception as e:
+            logger.warning("Rule %s failed: %s", rule.__name__, e)
     matches.sort(key=lambda m: m.severity, reverse=True)
+    logger.info("Threat evaluation: total_matches=%d", len(matches))
     return matches
 
 
 def reset_state() -> None:
+    count = len(SSH_BRUTEFORCE_ATTEMPTS)
     SSH_BRUTEFORCE_ATTEMPTS.clear()
+    logger.info("SSH brute force state reset: cleared %d IPs", count)

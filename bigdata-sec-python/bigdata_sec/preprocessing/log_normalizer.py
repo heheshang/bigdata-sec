@@ -1,7 +1,10 @@
 import json
+import logging
 import re
 from datetime import datetime
 from typing import Dict, Any
+
+logger = logging.getLogger(__name__)
 
 SYSLOG_PATTERN = re.compile(
     r'(?:<(\d+)>)?'
@@ -54,6 +57,7 @@ def _normalize_json(raw: str, base: Dict[str, Any]) -> Dict[str, Any]:
         sev = data.get("severity") or data.get("level") or "INFO"
         base["severity"] = SEVERITY_MAP.get(sev.upper(), 2)
     except json.JSONDecodeError:
+        logger.warning("JSON parse failed for source_type=%s: %s", base.get("source_type"), raw[:200])
         base["normalized_fields"] = {"_parse_error": "invalid JSON"}
     return base
 
@@ -71,6 +75,8 @@ def _normalize_syslog(raw: str, base: Dict[str, Any]) -> Dict[str, Any]:
             "message": msg,
         }
         base["severity"] = 3
+    else:
+        logger.warning("Syslog parse failed for: %s", raw[:200])
     return base
 
 
@@ -89,6 +95,8 @@ def _normalize_nginx(raw: str, base: Dict[str, Any]) -> Dict[str, Any]:
         }
         code = base["normalized_fields"]["status"]
         base["severity"] = 4 if code >= 500 else 3 if code >= 400 else 2
+    else:
+        logger.warning("Nginx parse failed for: %s", raw[:200])
     return base
 
 
