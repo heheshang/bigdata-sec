@@ -16,7 +16,7 @@
 │          Spark 3.5 · Pipeline 编排 · LogIngest · Normalize · Match    │
 ├─────────────────────────────────────────────────────────────────────┤
 │                         检索存储层 (ES + HDFS)                        │
-│        ES 8.11 四类索引 · 增量挖掘 · PIT Scroll · Parquet 证据压缩     │
+│          ES 19 类索引 · 增量挖掘 · PIT Scroll · 证据压缩               │
 ├─────────────────────────────────────────────────────────────────────┤
 │                      持久化数据层 (PostgreSQL)                         │
 │          任务配置 · 执行状态 · 分析报告 · 审计日志 · 幂等性             │
@@ -60,7 +60,6 @@ bigdata-sec/
 │   └── docker-compose.yml               # PostgreSQL + ES + Prometheus + Grafana
 │
 └── docs/                                # 文档
-    ├── plans/                           # 实现方案
     └── test-full-link.md                # 全链路测试流程
 ```
 
@@ -93,9 +92,12 @@ stateDiagram-v2
     RUNNING --> CANCELLED: 用户终止
     RUNNING --> FAILED: 超时(2h)
 
-    AI_PENDING --> SUCCESS: AI研判通过
+    AI_PENDING --> DRILL_DOWN: 高风险 + 实体
     AI_PENDING --> PENDING_MANUAL_REVIEW: LLM不可用或含CRITICAL威胁
+    AI_PENDING --> SUCCESS: AI研判通过
     AI_PENDING --> FAILED: 超时(30min)
+
+    DRILL_DOWN --> AI_PENDING: 下钻完成，二次AI研判
 
     PENDING_MANUAL_REVIEW --> SUCCESS: 人工确认
     PENDING_MANUAL_REVIEW --> FAILED: 人工驳回
@@ -139,7 +141,7 @@ bash deploy/bin/init-es-templates.sh
 ### 4. 启动 API 服务
 
 ```bash
-mvn spring-boot:run -pl bigdata-sec-api
+mvn spring-boot:run -pl bigdata-sec-core/bigdata-sec-api
 ```
 
 ### 5. 运行 Spark Pipeline (本地模式)
