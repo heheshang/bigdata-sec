@@ -35,7 +35,7 @@ export interface TaskVO {
 export interface CreateTaskRequest {
   taskName: string
   taskType: TaskType
-  params?: Record<string, any>
+  params?: string
 }
 
 export interface PageResponse<T> {

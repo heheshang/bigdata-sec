@@ -55,7 +55,7 @@ const submitting = ref(false)
 const form = reactive<CreateTaskRequest>({
   taskName: '',
   taskType: 'host',
-  params: {}
+  params: ''
 })
 
 const paramsText = ref('')
@@ -74,21 +74,13 @@ watch(visible, (val) => {
   if (val) {
     form.taskName = ''
     form.taskType = 'host'
-    form.params = {}
+    form.params = ''
     paramsText.value = ''
   }
 })
 
 watch(paramsText, (val) => {
-  if (val.trim()) {
-    try {
-      form.params = JSON.parse(val.trim())
-    } catch {
-      // invalid JSON, keep current params
-    }
-  } else {
-    form.params = {}
-  }
+  form.params = val.trim() || ''
 })
 
 async function handleSubmit() {
