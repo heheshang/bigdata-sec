@@ -71,3 +71,22 @@
 ### Next Steps
 
 - None - task complete
+
+
+## Session 3: 本地全量测试
+
+**Date**: 2026-07-12
+**Task**: full-test
+**Branch**: `main`
+
+### Summary
+
+运行 Python venv 下 pytest 全量测试，308 passed, 6 skipped in 0.64s。更新 README.md 测试章节加入结果。
+
+### Testing
+
+- `python -m pytest tests/ -v`: **308 passed, 6 skipped in 0.64s** (6 skip: Spark/Docker 集成测试，需外部服务)
+
+### Status
+
+[OK] **Completed**

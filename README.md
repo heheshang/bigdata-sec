@@ -200,6 +200,12 @@ python -m pytest tests/ -v
 
 ## 测试
 
+### Python 单元测试状态 (2026-07-12)
+
+```
+308 passed, 6 skipped in 0.64s
+```
+
 详细测试策略见 [docs/test-full-link.md](docs/test-full-link.md)，涵盖：
 
 - **Java 单元测试**: JUnit 5 + Mockito (状态机/ES索引/证据压缩/Delta挖掘)
