@@ -34,7 +34,7 @@ public class PythonAgentClient {
                 ? events.subList(0, maxEvents)
                 : events;
 
-            String inputJson = buildInput(taskId, indexType, sample, events.size());
+            String inputJson = buildInput(taskId, indexType, sample, totalEvents);
 
             File script = resolveScript("run_agent.py");
             if (script == null || !script.exists()) {
@@ -46,19 +46,22 @@ public class PythonAgentClient {
                 "python3", script.getAbsolutePath(), "--input", inputJson
             );
             pb.directory(new File(pythonProjectPath));
-            pb.redirectErrorStream(true);
 
             Process process = pb.start();
-            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            String stdout = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            String stderr = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
 
             int exitCode = process.waitFor();
+            if (!stderr.isEmpty()) {
+                log.debug("Python agent stderr: {}", stderr.length() > 500 ? stderr.substring(0, 500) : stderr);
+            }
             if (exitCode != 0) {
                 log.warn("Python agent exited with code {}, falling back to mock analysis: {}",
-                    exitCode, output.length() > 200 ? output.substring(0, 200) : output);
+                    exitCode, stderr.length() > 200 ? stderr.substring(0, 200) : stderr);
                 return fallbackAnalysis(taskId, indexType, events.size());
             }
 
-            return MAPPER.readValue(output, new TypeReference<>() {});
+            return MAPPER.readValue(stdout, new TypeReference<>() {});
         } catch (Exception e) {
             log.error("Python agent call failed: {}", e.getMessage());
             return fallbackAnalysis(taskId, indexType, totalEvents);

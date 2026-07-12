@@ -47,7 +47,7 @@
         </el-table-column>
         <el-table-column label="状态" width="130">
           <template #default="{ row }">
-            <TaskStatusTag :status="row.executions?.[0]?.status || 'PENDING'" />
+            <TaskStatusTag :status="resolveStatus(row)" />
           </template>
         </el-table-column>
         <el-table-column prop="createdAt" label="创建时间" width="170">
@@ -66,7 +66,7 @@ import { useRouter } from 'vue-router'
 import { useTaskStore } from '@/stores/task'
 import StatCard from '@/components/StatCard.vue'
 import TaskStatusTag from '@/components/TaskStatusTag.vue'
-import { TASK_TYPE_LABELS } from '@/types/task'
+import { TASK_TYPE_LABELS, resolveStatus } from '@/types/task'
 import type { TaskVO } from '@/types/task'
 
 const router = useRouter()
@@ -78,11 +78,11 @@ const stats = computed(() => {
   const tasks = allTasks.value
   return {
     total: tasks.length,
-    running: tasks.filter(t => ['RUNNING', 'AI_PENDING'].includes(t.executions?.[0]?.status || '')).length,
-    pendingReview: tasks.filter(t => (t.executions?.[0]?.status || '') === 'PENDING_MANUAL_REVIEW').length,
-    success: tasks.filter(t => (t.executions?.[0]?.status || '') === 'SUCCESS').length,
-    failed: tasks.filter(t => (t.executions?.[0]?.status || '') === 'FAILED').length,
-    cancelled: tasks.filter(t => (t.executions?.[0]?.status || '') === 'CANCELLED').length
+    running: tasks.filter(t => ['RUNNING', 'AI_PENDING'].includes(resolveStatus(t))).length,
+    pendingReview: tasks.filter(t => resolveStatus(t) === 'PENDING_MANUAL_REVIEW').length,
+    success: tasks.filter(t => resolveStatus(t) === 'SUCCESS').length,
+    failed: tasks.filter(t => resolveStatus(t) === 'FAILED').length,
+    cancelled: tasks.filter(t => resolveStatus(t) === 'CANCELLED').length
   }
 })
 

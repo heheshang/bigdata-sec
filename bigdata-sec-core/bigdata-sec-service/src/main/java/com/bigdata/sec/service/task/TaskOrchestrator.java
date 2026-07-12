@@ -71,7 +71,8 @@ public class TaskOrchestrator {
             MDC.put("executionId", String.valueOf(executionId));
 
             jdbc.update("UPDATE task_execution SET status = 'RUNNING', started_at = now(), " +
-                "status_changed_at = now() WHERE id = ?", executionId);
+                "status_changed_at = now(), pipeline_id = ? WHERE id = ?",
+                "local-" + executionId, executionId);
 
             jdbc.update("UPDATE task_execution SET index_type = ? WHERE id = ?",
                 taskType, executionId);
@@ -127,7 +128,7 @@ public class TaskOrchestrator {
             log.error("Task execution failed: {}", taskConfigId, e);
             jdbc.update("UPDATE task_execution SET status = 'FAILED', error_message = ?, " +
                 "finished_at = now() WHERE task_config_id = ? AND status = 'RUNNING'",
-                e.getMessage(), taskConfigId);
+                e.getMessage() != null ? e.getMessage().substring(0, Math.min(e.getMessage().length(), 1000)) : "Unknown error", taskConfigId);
             return CompletableFuture.failedFuture(e);
         } finally {
             MDC.clear();
@@ -150,14 +151,7 @@ public class TaskOrchestrator {
     }
 
     private String resolveIndexName(String taskType) {
-        return switch (taskType) {
-            case "host" -> "sec-host-*";
-            case "network" -> "sec-network-*";
-            case "app" -> "sec-app-*";
-            case "audit" -> "sec-audit-*";
-            case "auth" -> "sec-auth-*";
-            default -> throw new IllegalArgumentException("Unknown task type: " + taskType);
-        };
+        return "sec-" + taskType + "-*";
     }
 
     private void triggerDrillDown(Long taskConfigId, Long parentExecutionId,

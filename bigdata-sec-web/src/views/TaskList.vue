@@ -28,6 +28,8 @@
             <el-option label="网络安全" value="network" />
             <el-option label="应用安全" value="app" />
             <el-option label="审计安全" value="audit" />
+            <el-option label="防火墙" value="firewall" />
+            <el-option label="DNS" value="dns" />
           </el-select>
         </el-form-item>
         <el-form-item>
@@ -52,7 +54,7 @@
         </el-table-column>
         <el-table-column label="状态" width="130">
           <template #default="{ row }">
-            <TaskStatusTag :status="latestExecution(row)?.status || 'PENDING'" />
+            <TaskStatusTag :status="resolveStatus(row)" />
           </template>
         </el-table-column>
         <el-table-column prop="createdBy" label="创建人" width="120" />
@@ -106,7 +108,7 @@ import { Plus } from '@element-plus/icons-vue'
 import { useTaskStore } from '@/stores/task'
 import TaskStatusTag from '@/components/TaskStatusTag.vue'
 import TaskCreateForm from '@/components/TaskCreateForm.vue'
-import { TASK_TYPE_LABELS } from '@/types/task'
+import { TASK_TYPE_LABELS, resolveStatus } from '@/types/task'
 import type { TaskVO } from '@/types/task'
 
 const route = useRoute()
@@ -122,12 +124,6 @@ const filters = reactive({
   taskType: ''
 })
 
-function latestExecution(row: TaskVO) {
-  const execs = row.executions
-  if (!execs || execs.length === 0) return null
-  return execs[execs.length - 1]
-}
-
 function typeLabel(type: string) {
   return TASK_TYPE_LABELS[type as keyof typeof TASK_TYPE_LABELS] || type
 }
@@ -138,13 +134,13 @@ function formatTime(t: string) {
 }
 
 function canStart(row: TaskVO) {
-  const status = latestExecution(row)?.status
-  return status === 'PENDING' || status === 'FAILED'
+  const s = resolveStatus(row)
+  return s === 'PENDING' || s === 'FAILED'
 }
 
 function canCancel(row: TaskVO) {
-  const status = latestExecution(row)?.status
-  return status === 'QUEUED' || status === 'RUNNING' || status === 'AI_PENDING'
+  const s = resolveStatus(row)
+  return s === 'QUEUED' || s === 'RUNNING' || s === 'AI_PENDING'
 }
 
 async function loadTasks() {

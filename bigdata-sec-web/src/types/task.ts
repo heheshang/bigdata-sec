@@ -1,4 +1,4 @@
-export type TaskType = 'host' | 'network' | 'app' | 'audit'
+export type TaskType = 'host' | 'network' | 'app' | 'audit' | 'firewall' | 'dns'
 
 export type TaskStatus =
   | 'PENDING'
@@ -24,12 +24,13 @@ export interface TaskVO {
   id: number
   taskName: string
   taskType: TaskType
-  params: Record<string, any>
-  enabled: boolean
-  createdBy: string
+  status: TaskStatus
+  params?: Record<string, any>
+  enabled?: boolean
+  createdBy?: string
   createdAt: string
-  updatedAt: string
-  executions: TaskExecution[]
+  updatedAt?: string
+  executions?: TaskExecution[]
 }
 
 export interface CreateTaskRequest {
@@ -74,5 +75,15 @@ export const TASK_TYPE_LABELS: Record<TaskType, string> = {
   host: '主机安全',
   network: '网络安全',
   app: '应用安全',
-  audit: '审计安全'
+  audit: '审计安全',
+  firewall: '防火墙',
+  dns: 'DNS'
+}
+
+export function resolveStatus(row: TaskVO): TaskStatus {
+  const execs = row.executions
+  if (execs && execs.length > 0) {
+    return execs[execs.length - 1].status
+  }
+  return row.status || 'PENDING'
 }

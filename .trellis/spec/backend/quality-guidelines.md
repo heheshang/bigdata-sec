@@ -134,6 +134,85 @@ def _compute_capacity(row_count: int) -> int:
 
 ---
 
+### .env Configuration for LLM API Access
+
+When configuring LLM API access for Python scripts, use the following environment variable convention loaded via `python-dotenv`:
+
+```env
+# bigdata-sec-python/.env
+LLM_API_KEY=sk-your-key-here
+LLM_MODEL=deepseek-v4-flash
+LLM_BASE_URL=https://api.deepseek.com/anthropic
+```
+
+**Convention**:
+- Use `LLM_API_KEY` as the primary env var name (not model-specific names like `DEEPSEEK_API_KEY` or `ANTHROPIC_API_KEY`)
+- The `.env` file should be loaded at the entry point (`run_agent.py:main()`), not in individual modules
+- Backward compatibility: `LLM_API_KEY` > `DEEPSEEK_API_KEY` > `ANTHROPIC_API_KEY`
+- Never hardcode API keys in source code
+- `.env` is gitignored; use `.env.example` as a template
+
+**Why**: Unified env vars mean the agent code doesn't need to know which LLM provider is behind the API. Switching providers only requires changing `.env`, not code.
+
+**Pattern from**: `bigdata_sec/agent/langgraph_agent.py:_build_llm()`
+
+### LangGraph Multi-Agent Orchestration
+
+When orchestrating multiple LLM agents in a sequential pipeline, use LangGraph `StateGraph` with typed state:
+
+```python
+from typing import TypedDict
+from langgraph.graph import StateGraph, START, END
+
+class AgentState(TypedDict):
+    input_field: str
+    intermediate_result: str
+    final_output: dict
+
+builder = StateGraph(AgentState)
+builder.add_node("node_a", node_a_func)
+builder.add_node("node_b", node_b_func)
+builder.add_edge(START, "node_a")
+builder.add_edge("node_a", "node_b")
+builder.add_edge("node_b", END)
+graph = builder.compile()
+result = graph.invoke(initial_state)
+```
+
+**Best Practices**:
+- Each node function receives `state: AgentState` and returns a partial state dict
+- Nodes check `state.get("error")` and short-circuit on prior failure
+- Use `ChatOpenAI` from `langchain_openai` for OpenAI-compatible APIs (including DeepSeek)
+- Wrap `graph.invoke()` in try/except and return `None` on failure for caller-level fallback
+- Mock `ChatOpenAI` at class level in tests (`patch("bigdata_sec.agent.langgraph_agent.ChatOpenAI")`)
+
+**Why**: LangGraph provides explicit state management, conditional edges, checkpointing, and streaming — all without manual retry/state-passing boilerplate.
+
+**Pattern from**: `bigdata_sec/agent/langgraph_agent.py`
+
+### Python Dotenv Loading Convention
+
+Always load `.env` from the project root (`bigdata-sec-python/.env`) using an absolute path at the entry point:
+
+```python
+from dotenv import load_dotenv
+import os
+
+load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
+```
+
+**Why**: Individual modules calling `load_dotenv()` with no path argument relies on CWD, which breaks when the script is called from a different directory (e.g., via Java `ProcessBuilder`).
+
+**Anti-pattern** (do NOT do this in library modules):
+```python
+from dotenv import load_dotenv
+load_dotenv()  # depends on CWD — breaks when called from other dirs
+```
+
+**Pattern from**: `bigdata_sec/agent/run_agent.py:main()`
+
+---
+
 ## Testing Requirements
 
 <!-- What level of testing is expected -->

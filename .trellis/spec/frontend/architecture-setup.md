@@ -41,28 +41,57 @@ bigdata-sec-web/
 
 ### TaskVO (from Java backend)
 
+The listing API (`GET /api/v1/tasks`) returns a **flat** TaskVO with only 5 fields. The `executions` array is **NOT** included — use `status` directly.
+
 ```typescript
 interface TaskVO {
   id: number
   taskName: string
-  taskType: 'host' | 'network' | 'app' | 'audit'
-  params: Record<string, unknown> | null
-  enabled: boolean
-  createdBy: string
+  taskType: TaskType
+  status: TaskStatus              // top-level, always present in listing
   createdAt: string
-  updatedAt: string
-  executions: TaskExecution[]
+  // The following fields MAY be present in detail responses but are absent in listings:
+  params?: Record<string, unknown> | string  // stored as JSONB string, returned as parsed object
+  enabled?: boolean
+  createdBy?: string
+  updatedAt?: string
+  executions?: TaskExecution[]    // not populated by current backend
+}
+```
+
+Status resolution helper — always use this instead of reading `executions` directly:
+
+```typescript
+// src/types/task.ts
+export function resolveStatus(row: TaskVO): TaskStatus {
+  const execs = row.executions
+  if (execs && execs.length > 0) {
+    return execs[execs.length - 1].status
+  }
+  return row.status || 'PENDING'
 }
 ```
 
 ### CreateTaskRequest (sent to Java backend)
 
+The `params` field is a **JSON string** (not an object). The backend stores it as JSONB via `?::jsonb` cast.
+
 ```typescript
 interface CreateTaskRequest {
   taskName: string
-  taskType: 'host' | 'network' | 'app' | 'audit'
-  params?: Record<string, unknown>
+  taskType: TaskType
+  /** JSON string — will be cast to JSONB on the backend */
+  params?: string
 }
+```
+
+### TaskType — extendable, sync with backend `resolveIndexName`
+
+The backend now supports **all index types** via `"sec-" + taskType + "-*"` pattern. Add new types to the frontend union and `TASK_TYPE_LABELS` map whenever new index types are needed.
+
+```typescript
+// src/types/task.ts — always keep in sync with backend
+export type TaskType = 'host' | 'network' | 'app' | 'audit' | 'firewall' | 'dns'
 ```
 
 ### Page Response (from Java backend)

@@ -20,11 +20,11 @@
               {{ task.enabled ? '启用' : '禁用' }}
             </el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="创建人">{{ task.createdBy }}</el-descriptions-item>
+          <el-descriptions-item label="创建人">{{ task.createdBy || '-' }}</el-descriptions-item>
           <el-descriptions-item label="创建时间">{{ formatTime(task.createdAt) }}</el-descriptions-item>
-          <el-descriptions-item label="更新时间">{{ formatTime(task.updatedAt) }}</el-descriptions-item>
+          <el-descriptions-item label="更新时间">{{ formatTime(task.updatedAt || '') }}</el-descriptions-item>
           <el-descriptions-item label="参数">
-            <pre class="params-json">{{ JSON.stringify(task.params, null, 2) }}</pre>
+            <pre class="params-json">{{ task.params ? JSON.stringify(task.params, null, 2) : '-' }}</pre>
           </el-descriptions-item>
         </el-descriptions>
       </el-card>
@@ -76,7 +76,12 @@
         <template #header>执行历史</template>
         <el-table :data="task.executions" stripe style="width: 100%">
           <el-table-column prop="id" label="执行 ID" width="80" />
-          <el-table-column prop="pipelineId" label="Pipeline ID" width="200" />
+          <el-table-column label="Pipeline ID" width="200">
+            <template #default="{ row }">
+              <span v-if="row.pipelineId" style="font-family: monospace; font-size: 12px;">{{ row.pipelineId }}</span>
+              <span v-else class="no-data">-</span>
+            </template>
+          </el-table-column>
           <el-table-column label="状态" width="130">
             <template #default="{ row }">
               <TaskStatusTag :status="row.status" />
@@ -107,7 +112,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import { useTaskStore } from '@/stores/task'
 import TaskStatusTag from '@/components/TaskStatusTag.vue'
-import { TASK_TYPE_LABELS } from '@/types/task'
+import { TASK_TYPE_LABELS, resolveStatus } from '@/types/task'
 
 const route = useRoute()
 const taskStore = useTaskStore()
@@ -116,22 +121,21 @@ const actionLoading = ref(false)
 
 const task = computed(() => taskStore.currentTask)
 
-const latestStatus = computed(() => {
-  const execs = task.value?.executions
-  if (!execs || execs.length === 0) return null
-  return execs[execs.length - 1].status
+const currentStatus = computed(() => {
+  if (!task.value) return null
+  return resolveStatus(task.value)
 })
 
 const canStart = computed(() => {
-  return latestStatus.value === 'PENDING' || latestStatus.value === 'FAILED'
+  return currentStatus.value === 'PENDING' || currentStatus.value === 'FAILED'
 })
 
 const canCancel = computed(() => {
-  return latestStatus.value === 'QUEUED' || latestStatus.value === 'RUNNING' || latestStatus.value === 'AI_PENDING'
+  return currentStatus.value === 'QUEUED' || currentStatus.value === 'RUNNING' || currentStatus.value === 'AI_PENDING'
 })
 
 const needsReview = computed(() => {
-  return latestStatus.value === 'PENDING_MANUAL_REVIEW'
+  return currentStatus.value === 'PENDING_MANUAL_REVIEW'
 })
 
 function typeLabel(type: string) {

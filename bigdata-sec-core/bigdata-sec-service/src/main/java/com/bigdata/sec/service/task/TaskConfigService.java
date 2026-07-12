@@ -1,6 +1,7 @@
 package com.bigdata.sec.service.task;
 
 import com.bigdata.sec.service.dto.CreateTaskRequest;
+import com.bigdata.sec.service.dto.TaskExecutionVO;
 import com.bigdata.sec.service.dto.TaskVO;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.data.domain.Page;
@@ -52,7 +53,8 @@ public class TaskConfigService {
 
     public TaskVO getTaskById(Long id) {
         List<TaskVO> tasks = jdbc.query(
-            "SELECT tc.id, tc.task_name, tc.task_type, tc.created_at, " +
+            "SELECT tc.id, tc.task_name, tc.task_type, tc.params, tc.enabled, " +
+            "tc.created_by, tc.created_at, tc.updated_at, " +
             "COALESCE(te.status, 'PENDING') AS status " +
             "FROM task_config tc " +
             "LEFT JOIN LATERAL (SELECT status FROM task_execution WHERE task_config_id = tc.id ORDER BY id DESC LIMIT 1) te ON true " +
@@ -63,11 +65,39 @@ public class TaskConfigService {
                 vo.setTaskName(rs.getString("task_name"));
                 vo.setTaskType(rs.getString("task_type"));
                 vo.setStatus(rs.getString("status"));
-                Timestamp ts = rs.getTimestamp("created_at");
-                if (ts != null) vo.setCreatedAt(ts.toInstant());
+                vo.setParams(rs.getString("params"));
+                vo.setEnabled(rs.getBoolean("enabled"));
+                vo.setCreatedBy(rs.getString("created_by"));
+                Timestamp ct = rs.getTimestamp("created_at");
+                if (ct != null) vo.setCreatedAt(ct.toInstant());
+                Timestamp ut = rs.getTimestamp("updated_at");
+                if (ut != null) vo.setUpdatedAt(ut.toInstant());
                 return vo;
             }, id);
-        return tasks.isEmpty() ? null : tasks.get(0);
+        if (tasks.isEmpty()) return null;
+        TaskVO vo = tasks.get(0);
+        vo.setExecutions(buildExecutions(id));
+        return vo;
+    }
+
+    private List<TaskExecutionVO> buildExecutions(Long taskConfigId) {
+        return jdbc.query(
+            "SELECT id, status, pipeline_id, error_message, started_at, finished_at, created_at " +
+            "FROM task_execution WHERE task_config_id = ? ORDER BY id DESC",
+            (rs, rowNum) -> {
+                TaskExecutionVO e = new TaskExecutionVO();
+                e.setId(rs.getLong("id"));
+                e.setStatus(rs.getString("status"));
+                e.setPipelineId(rs.getString("pipeline_id"));
+                e.setErrorMessage(rs.getString("error_message"));
+                Timestamp st = rs.getTimestamp("started_at");
+                if (st != null) e.setStartedAt(st.toInstant());
+                Timestamp ft = rs.getTimestamp("finished_at");
+                if (ft != null) e.setFinishedAt(ft.toInstant());
+                Timestamp ct = rs.getTimestamp("created_at");
+                if (ct != null) e.setCreatedAt(ct.toInstant());
+                return e;
+            }, taskConfigId);
     }
 
     public Page<TaskVO> listTasks(int page, int size) {

@@ -21,6 +21,11 @@ task:
   evidence:
     output-dir: /tmp/sec/evidence
 
+python:
+  agent:
+    path: ${PYTHON_AGENT_PATH:../../bigdata-sec-python}
+    max-events: 50
+
 airflow:
   base-url: ${AIRFLOW_BASE_URL:http://localhost:8081}
   username: ${AIRFLOW_USERNAME:airflow}

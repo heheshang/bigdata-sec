@@ -90,3 +90,27 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 4: LangGraph Multi-Agent Refactor
+
+**Date**: 2026-07-12
+**Task**: `07-12-langgraph-refactor`
+**Branch**: `main`
+
+### Summary
+
+将手写 3-agent 时序编排重构为 LangGraph StateGraph + 统一 .env 配置。移除旧 crewAI task，创建新的 LangGraph task。
+
+### Changes
+- 新建 `bigdata_sec/agent/langgraph_agent.py` — StateGraph 3-node 编排
+- 更新 `run_agent.py` — 统一 `load_dotenv()`，使用 `LangGraphAgent`
+- 新建 `bigdata-sec-python/.env` — `LLM_API_KEY` / `LLM_MODEL` / `LLM_BASE_URL`
+- 更新 `.env.example` — 新变量名
+- 更新 `setup.py` — `langgraph` extras
+- 新建 `tests/test_langgraph_agent.py` — 19 个 mock 测试
+- 清理 `multi_agent.py` 中重复的 `load_dotenv()`
+- 更新 `spec/backend/quality-guidelines.md`
+
+### Testing
+- 343 passed, 6 skipped (100% pass rate)

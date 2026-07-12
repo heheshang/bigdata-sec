@@ -5,13 +5,15 @@ import os
 import sys
 from typing import Optional
 
+from dotenv import load_dotenv
+
 from bigdata_sec.agent.analyzer import AnalysisResultChecker
-from bigdata_sec.agent.llm_agent import LLMAgent
+from bigdata_sec.agent.langgraph_agent import LangGraphAgent
 from bigdata_sec.agent.structurizer import Structurizer
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] [%(task_id)s] %(name)s: %(message)s",
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger("run_agent")
 
@@ -47,24 +49,9 @@ def build_structured_input(raw: dict) -> dict:
     }
 
 
-def run_llm_analysis(structured_input: dict) -> Optional[dict]:
-    api_key = os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("LLM_API_KEY")
-    if not api_key:
-        logger.warning("No API key found, skipping LLM analysis")
-        return None
-
-    from bigdata_sec.agent.models import StructuredInput as SI
-    llm_input = SI(
-        task_id=structured_input["task_id"],
-        index_type=structured_input["index_type"],
-        time_range=structured_input["time_range"],
-        total_events=structured_input["total_events"],
-        events=structured_input["events"],
-        truncation_stats=structured_input.get("truncation_stats"),
-    )
-
-    llm_agent = LLMAgent(api_key=api_key)
-    return llm_agent.analyze_threats(llm_input)
+def run_langgraph_analysis(structured_input: dict) -> Optional[dict]:
+    agent = LangGraphAgent()
+    return agent.analyze(structured_input)
 
 
 def run_rule_analysis(structured_input: dict) -> dict:
@@ -80,8 +67,6 @@ def run_rule_analysis(structured_input: dict) -> dict:
         threat_summary_parts.append(f"{risk_counts['CRITICAL']} CRITICAL")
     if risk_counts["HIGH"] > 0:
         threat_summary_parts.append(f"{risk_counts['HIGH']} HIGH")
-    total_flagged = risk_counts["CRITICAL"] + risk_counts["HIGH"]
-    total_flagged += risk_counts["MEDIUM"]
 
     device_ids = sorted(set(e.device_id for e in events if e.device_id))
 
@@ -109,6 +94,9 @@ def run_rule_analysis(structured_input: dict) -> dict:
 
 def main():
     import time as time_module
+
+    load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
+
     start_ts = time_module.time()
     args = parse_args()
 
@@ -122,14 +110,13 @@ def main():
     index_type = raw.get("index_type", "?")
     total_events = raw.get("total_events", 0)
     logger.info("Agent start: task_id=%s index=%s total_events=%s",
-                task_id, index_type, total_events,
-                extra={"task_id": task_id})
+                task_id, index_type, total_events)
 
     structured_input = build_structured_input(raw)
 
-    analysis = run_llm_analysis(structured_input)
-    if analysis is None:
-        logger.info("LLM unavailable, using rule-based fallback", extra={"task_id": task_id})
+    analysis = run_langgraph_analysis(structured_input)
+    if analysis is None or analysis.get("fallback"):
+        logger.info("LangGraph analysis unavailable or returned fallback, using rule-based fallback")
         analysis = run_rule_analysis(structured_input)
 
     checker = AnalysisResultChecker()
@@ -137,8 +124,7 @@ def main():
 
     elapsed = time_module.time() - start_ts
     logger.info("Agent done: task_id=%s elapsed=%.2fs requires_review=%s",
-                task_id, elapsed, analysis.get("requires_manual_review"),
-                extra={"task_id": task_id})
+                task_id, elapsed, analysis.get("requires_manual_review"))
 
     print(json.dumps(analysis, default=str))
 

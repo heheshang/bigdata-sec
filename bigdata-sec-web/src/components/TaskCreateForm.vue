@@ -16,6 +16,8 @@
           <el-option label="网络安全" value="network" />
           <el-option label="应用安全" value="app" />
           <el-option label="审计安全" value="audit" />
+          <el-option label="防火墙" value="firewall" />
+          <el-option label="DNS" value="dns" />
         </el-select>
       </el-form-item>
       <el-form-item label="参数配置">
