@@ -1,0 +1,88 @@
+graph TD
+    subgraph INPUT["输入 (JSON string via --input)"]
+        I["task_id, index_type,<br/>time_range, total_events,<br/>events[]"]
+    end
+
+    subgraph RUN["run_agent.py (CLI Entry)"]
+        RA["parse_args()<br/>--input JSON"]
+        BS["build_structured_input()<br/>dict → StructuredInput"]
+        RL["run_rule_analysis()<br/>Fallback path"]
+        LA["run_langgraph_analysis()<br/>Primary path"]
+    end
+
+    subgraph STRUCT["structurizer.py"]
+        ST["Structurizer.structurize()"]
+        SP["_parse()<br/>10 field mapping<br/>raw dict → SecurityEvent"]
+        SD["Dedup<br/>(timestamp, device_id, event_type)"]
+        SR["Sort by risk<br/>CRITICAL > HIGH > MEDIUM > LOW"]
+        STC["Truncate at max_events (default 500)"]
+        SS["TruncationStats<br/>high_risk_lost audit"]
+        SP --> SD --> SR --> STC --> SS
+    end
+
+    subgraph LANG["langgraph_agent.py (StateGraph)"]
+        LG["LangGraphAgent.analyze()"]
+        LS["_build_llm()<br/>OPENAI_API_KEY | LLM_API_KEY"]
+        LT["threat_analyst()<br/>Node: 威胁分析"]
+        LR["risk_assessor()<br/>Node: 风险评估"]
+        LW["report_writer()<br/>Node: 报告生成"]
+        LJ["_parse_json() / _parse_sections()<br/>Fallback parse"]
+        LS --> LT --> LR --> LW --> LJ
+    end
+
+    subgraph ANALYZE["analyzer.py"]
+        AC["AnalysisResultChecker.requires_review()"]
+        AC1["LLM fallback → requires_review=true"]
+        AC2["CRITICAL risk → requires_review=true"]
+    end
+
+    subgraph REPORT["report_generator.py"]
+        RG["ReportGenerator.generate()"]
+        RB["build_report()<br/>cross-index evidence chain"]
+        RM["to_markdown()"]
+        RJ["to_json()"]
+    end
+
+    subgraph TEMPLATE["markdown_template.py"]
+        MR["render()<br/>7-section markdown"]
+        MC["_render_cross_index_chain()<br/>证据表"]
+    end
+
+    subgraph OUTPUT["输出"]
+        O["JSON dict with<br/>THREAT_SUMMARY, RISK_ASSESSMENT,<br/>AFFECTED_ASSETS, RECOMMENDATIONS,<br/>fallback, requires_manual_review"]
+    end
+
+    %% Main path
+    INPUT --> RA
+    RA --> BS
+    BS --> ST
+    
+    %% LangGraph path (primary)
+    ST --> LG
+    LG --> O
+    
+    %% Rule-based path (fallback if LG fails)
+    ST -.-> RL
+    RL -.-> O
+    
+    %% Analysis check
+    O --> AC
+    AC --> AC1
+    AC --> AC2
+    
+    %% Report generation
+    O --> RG
+    RG --> RB
+    RB --> RM
+    RB --> RJ
+    RB --> MR
+    MR --> MC
+
+    style INPUT fill:#e1f5fe
+    style RUN fill:#fff9c4
+    style STRUCT fill:#e8f5e9
+    style LANG fill:#f3e5f5
+    style ANALYZE fill:#ffccbc
+    style REPORT fill:#ffe0b2
+    style TEMPLATE fill:#d7ccc8
+    style OUTPUT fill:#f5f5f5

@@ -33,13 +33,11 @@ graph TD
     end
 
     subgraph PYTHON["bigdata-sec-python"]
-        RA["run_agent.py<br/>CLI —— structured input → LLM"]
-        LA["LLMAgent<br/>Claude API · 3 retries"]
-        ACK["analyzer.py<br/>CrossIndexCorrelator<br/>AnalysisResultChecker"]
-        RG["report_generator.py<br/>ReportGenerator"]
-        MHD["mining_historical_diff.py<br/>PySpark · Bloom Filter"]
-        BG["bundle_generator.py<br/>entity grouping"]
-        LN["log_normalizer.py<br/>JSON/Syslog/Nginx parse"]
+        RA["run_agent.py<br/>CLI — structured input → LLM"]
+        LG["langgraph_agent.py<br/>LangGraphAgent<br/>state graph · ChatOpenAI"]
+        ST["structurizer.py<br/>Structurizer<br/>event parse · dedup · truncation"]
+        RG["report_generator.py<br/>ReportGenerator<br/>cross-index chain · markdown/json"]
+        AK["analyzer.py<br/>AnalysisResultChecker<br/>fallback/review detection"]
     end
 
     subgraph DAL["bigdata-sec-dal"]
@@ -78,11 +76,10 @@ graph TD
     HPB --> HDFS
 
     %% Python
-    RA --> LA
-    RA --> ACK
+    RA --> LG
+    RA --> ST
     RA --> RG
-    MHD --> BG
-    LN -->|"preprocess"| MHD
+    RA --> AK
 
     %% Cross-layer
     PAC -->|"subprocess"| RA

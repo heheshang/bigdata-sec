@@ -1,5 +1,5 @@
 graph TB
-    subgraph INPUT["日志接入 — 18 ES 索引"]
+    subgraph INPUT["日志接入 — 19 ES 索引"]
         IHOST["sec-host-*<br/>主机安全"]
         INET["sec-network-*<br/>网络安全"]
         IAPP["sec-app-*<br/>应用安全"]
@@ -13,32 +13,25 @@ graph TB
     subgraph MINING["增量差集挖掘"]
         DELTA["DeltaMiningExecutor<br/>PIT + search_after<br/>cursor: task_execution.es_delta_cursor<br/>circuit breaker 保护"]
         FILTER["filterDismissedEntities<br/>排除分析师已驳回实体"]
-        ENTITY["executeEntityMine<br/>跨 18 索引实体查询<br/>扩展时间窗口 start-7d / end+1d"]
+        ENTITY["executeEntityMine<br/>跨 19 索引实体查询<br/>扩展时间窗口 start-7d / end+1d"]
     end
 
-    subgraph BF["PySpark Bloom Filter"]
-        BF_LOAD["加载历史基线<br/>mining_historical_diff.py"]
-        BF_FILT["Bloom Filter 预过滤<br/>pybloom-live<br/>动态容量 · 广播序列化"]
-        BF_DIFF["left_anti_join<br/>差集计算"]
-    end
-
-    subgraph BUNDLE["证据压缩 & Bundle"]
+    subgraph EVIDENCE["证据压缩"]
         EV_COMP["EvidenceBundleCompressor<br/>13 字段过滤 + 去重"]
         EV_GZIP["jsonl.gz 压缩"]
-        EV_BUNDLE["bundle_generator.py<br/>实体分组 · 时间线去重"]
+        EV_GROUP["实体分组 · 时间线去重"]
     end
 
     subgraph AI_ANALYSIS["AI 研判"]
-        STRUCT["Structurizer<br/>结构化预处理<br/>截断 >50 条 · 高风险丢失审计"]
-        LLM["LLMAgent · Claude API<br/>3 次重试退避<br/>Prompt → 5 字段分析"]
-        CORREL["CrossIndexCorrelator<br/>by_ip / by_user / timeline"]
+        STRUCT["Structurizer<br/>事件解析 · 去重 · 截断<br/>高风险丢失审计"]
+        LANG["LangGraph Agent<br/>ChatOpenAI · 状态图编排<br/>威胁分析 → 风险评估 → 报告"]
         CHECK["AnalysisResultChecker<br/>fallback=true or CRITICAL → PENDING_REVIEW"]
     end
 
     subgraph DRILL["纵深下钻 (mining_depth:1)"]
         DEEP["triggerDrillDown<br/>TaskOrchestrator"]
         DEEP_ES["DeltaMiningExecutor.executeEntityMine<br/>Top 5 high-risk entities<br/>跨所有索引 | 扩展时间窗口"]
-        DEEP_LLM["runDrillPipeline<br/>二次 LLM 分析"]
+        DEEP_LLM["runDrillPipeline<br/>二次 LangGraph 分析"]
         DEEP_MERGE["appendDrillDownReport<br/>JSONB 合并到父报告"]
     end
 
@@ -63,13 +56,11 @@ graph TB
 
     %% Main flow
     INPUT --> DELTA
-    DELTA --> BF_LOAD
-    BF_LOAD --> BF_FILT --> BF_DIFF
-    BF_DIFF --> EV_COMP
+    DELTA --> EV_COMP
     EV_COMP --> EV_GZIP
-    EV_GZIP --> EV_BUNDLE
-    EV_BUNDLE --> STRUCT
-    STRUCT --> CORREL --> LLM --> CHECK
+    EV_GZIP --> EV_GROUP
+    EV_GROUP --> STRUCT
+    STRUCT --> LANG --> CHECK
     CHECK -->|"SUCCESS"| O_REPORT
     CHECK -->|"PENDING_REVIEW"| FB_REVIEW
     FB_REVIEW -->|"approve"| O_REPORT
@@ -83,7 +74,7 @@ graph TB
     DEEP_MERGE -.-> O_DRILL
 
     %% Airflow path
-    AF_TRIGGER --> AF_PARSE --> AF_SPARK --> BF_DIFF
+    AF_TRIGGER --> AF_PARSE --> AF_SPARK --> EV_GROUP
     AF_SPARK --> AF_CALLBACK
 
     %% Streamline
@@ -92,8 +83,7 @@ graph TB
 
     style INPUT fill:#e1f5fe
     style MINING fill:#fff3e0
-    style BF fill:#fce4ec
-    style BUNDLE fill:#e8f5e9
+    style EVIDENCE fill:#e8f5e9
     style AI_ANALYSIS fill:#f3e5f5
     style DRILL fill:#ffccbc
     style FEEDBACK fill:#c8e6c9

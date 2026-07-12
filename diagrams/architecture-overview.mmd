@@ -4,100 +4,144 @@ graph TB
         U2["外部系统<br/>REST API 调用"]
     end
 
-    subgraph AI["AI 研判应用层<br/>bigdata-sec-python"]
-        A1["LLM Agent<br/>Claude API"]
-        A2["数据结构化<br/>Structurizer"]
-        A3["跨索引关联<br/>CrossIndexCorrelator"]
-        A4["报告生成<br/>ReportGenerator"]
-        A5["威胁规则引擎<br/>ThreatRuleEngine"]
-        A6["差集挖掘脚本<br/>mining_historical_diff<br/>Bloom Filter"]
-        A7["Bundle 生成<br/>bundle_generator"]
-        A1 --> A2 --> A3 --> A4
-        A5 -.-> A2
-        A6 --> A7
+    subgraph API["API 网关层<br/>bigdata-sec-api"]
+        TC["TaskController<br/>POST /api/v1/tasks<br/>POST /{id}/start<br/>POST /{id}/review<br/>POST /{id}/cancel<br/>GET /{id}<br/>GET ?page&size"]
+        CC["CallbackController<br/>POST /hunt/tasks/{id}/callback<br/>HMAC-SHA256 verify"]
+        RC["ReportController<br/>GET /reports/{id}<br/>GET /reports?taskId="]
+        ID["IdempotencyInterceptor<br/>Idempotency-Key<br/>SELECT...FOR UPDATE"]
+        AppConfig["RestTemplate<br/>connectTimeout=10s<br/>readTimeout=30s"]
+        EsConfig["EsClientConfig<br/>Elasticsearch 8.11<br/>Optional Basic Auth"]
+        TC --> ID
     end
 
-    subgraph BACKEND["后端服务调度层<br/>bigdata-sec-core"]
-        B1["REST API<br/>Spring Boot 3.2<br/>Port 8080"]
-        B2["异步任务编排<br/>TaskOrchestrator"]
-        B3["任务状态机<br/>PENDING→QUEUED→RUNNING→<br/>AI_PENDING→SUCCESS/FAILED"]
-        B4["超时监控<br/>TaskTimeoutWatcher"]
-        B5["Spark/YARN Kill<br/>SparkJobKiller"]
-        B6["幂等性拦截<br/>IdempotencyInterceptor"]
-        B7["Python Agent 客户端<br/>PythonAgentClient"]
-        B8["纵深下钻<br/>triggerDrillDown<br/>EntityMine + 二次 LLM"]
-        B9["分析师审核<br/>reviewExecution<br/>approve / dismiss"]
-        B1 --> B2
-        B2 --> B3
-        B3 --> B4
-        B3 --> B5
-        B1 --> B6
-        B2 --> B7
-        B8 --> B2
-        B9 --> B2
+    subgraph SERVICE["后端服务调度层<br/>bigdata-sec-service"]
+        TO["TaskOrchestrator<br/>@Async executeTask<br/>① ES delta mine → ② compress<br/>③ Python analysis → ④ report<br/>⑤ drill-down → ⑥ review"]
+        TCS["TaskConfigService<br/>14 JDBC operations<br/>reviewExecution @Transactional<br/>appendDrillDownReport jsonb_set"]
+        ABS["AgentBundleService<br/>processBundles<br/>HDFS bundle merge → Python call"]
+        PAC["PythonAgentClient<br/>subprocess python3 run_agent.py<br/>--input <json><br/>fallbackAnalysis mock"]
+        AC["AirflowClient<br/>triggerDAG / getDagRunStatus<br/>Basic Auth"]
+        SJK["SparkJobKiller<br/>YARN REST API<br/>PUT .../app/{id}/state KILLED"]
+        TTW["TaskTimeoutWatcher<br/>@Scheduled 5min<br/>RUNNING>2h / AI_PENDING>30m → FAILED"]
+    end
+
+    subgraph COMMON["公共组件层<br/>bigdata-sec-common"]
+        DME["DeltaMiningExecutor<br/>PIT + search_after<br/>pageSize=5000<br/>Resilience4j CircuitBreaker<br/>50% fail / 20-call window / 30s open"]
+        DMT["DeltaMiningTracker<br/>cursor: es_delta_cursor<br/>per (index, taskConfigId)"]
+        EBC["EvidenceBundleCompressor<br/>gzipped JSONL<br/>11 core fields<br/>SHA-256 dedup<br/>LRU 100K cache"]
+        EFF["EvidenceFieldFilter<br/>13 fields: @timestamp, device_id,<br/>event_type, risk_level, src_ip,<br/>dst_ip, src_port, dst_port,<br/>protocol, user_name, process_name<br/>process_id, file_path, file_hash"]
+        EIM["EsIndexManager<br/>template/ILM bootstrap<br/>rollover 50GB/1d"]
     end
 
     subgraph COMPUTE["大数据计算层<br/>bigdata-sec-spark"]
-        C1["Spark 3.5 on YARN<br/>local[*] / yarn"]
-        C2["Pipeline 编排器<br/>PipelineOrchestrator"]
-        C3["LogIngestStage<br/>JSON / Parquet 读取"]
-        C4["FieldNormalizeStage<br/>字段标准化映射"]
-        C5["RuleMatchStage<br/>风险过滤"]
-        C6["零行检测<br/>AbortOnZeroRows"]
-        C1 --> C2
-        C2 --> C3 --> C4 --> C5
-        C5 --> C6
+        LMJ["LogMiningJob<br/>CLI: --taskId --indexType<br/>--sourcePath --basePath"]
+        PO["PipelineOrchestrator<br/>3-stage serial pipeline<br/>3 retries (1/5/15s backoff)"]
+        DS["LogIngestStage<br/>JSON / Parquet<br/>configurable schema"]
+        FN["FieldNormalizeStage<br/>timestamp→@timestamp<br/>column rename"]
+        RM["RuleMatchStage<br/>risk_level IS NOT NULL<br/>filter"]
+        HPB["HdfsPathBuilder<br/>{basePath}/{category}/{date}/task_{id}/{stage}"]
+        AQE["Spark Config<br/>AQE enabled<br/>Kryo serializer<br/>Snappy compression"]
     end
 
     subgraph STORAGE["检索存储层"]
-        D1["Elasticsearch 8.11<br/>Port 9200<br/>18 索引模板<br/>sec-host · sec-network · sec-app<br/>sec-audit · sec-dns · sec-proxy<br/>sec-firewall · sec-container<br/>sec-kubernetes · sec-cloud<br/>+ 8 更多索引"]
-        D2["差集增量挖掘<br/>DeltaMiningExecutor<br/>PIT + search_after"]
-        D3["证据压缩<br/>EvidenceBundleCompressor<br/>jsonl.gz · 13 字段过滤"]
-        D4["HDFS 3.x / Local FS<br/>按日期/任务/索引分层"]
-        D5["Circuit Breaker<br/>Resilience4j"]
-        D6["下钻实体挖掘<br/>executeEntityMine<br/>跨 18 索引 · 扩展时间窗口"]
-        D1 --> D2
-        D2 --> D3 --> D4
-        D5 -.-> D2
-        D6 --> D2
+        ES_DB[(Elasticsearch 8.11<br/>Port 9200<br/>19 索引模板)]
+        ILM["ILM Policy<br/>Hot 50GB/1d<br/>Warm 30d force-merge<br/>Delete 180d"]
+        HDFS[(HDFS / Local FS<br/>中间产物 Parquet<br/>取证包 jsonl.gz<br/>Bundles)]
     end
 
     subgraph PERSIST["持久化数据层<br/>PostgreSQL 16"]
-        E1["task_config<br/>任务配置"]
-        E2["task_execution<br/>执行状态 · 游标 · 深度"]
-        E3["analysis_report<br/>安全报告 + drill_down_reports<br/>JSONB 合并字段"]
-        E4["audit_log<br/>操作审计"]
-        E5["task_idempotency<br/>幂等性(TTL 24h)"]
-        E6["analysis_feedback<br/>分析师驳回实体<br/>Incr5 新增"]
+        PG[(PostgreSQL 16<br/>Port 5432)]
+        TC_TBL["task_config<br/>params::jsonb"]
+        TE_TBL["task_execution<br/>task_status enum<br/>es_delta_cursor<br/>mining_depth"]
+        AR_TBL["analysis_report<br/>raw_result::jsonb<br/>drill_down_reports"]
+        AL_TBL["audit_log<br/>detail::jsonb<br/>ip_address::inet"]
+        TI_TBL["task_idempotency<br/>TTL 24h"]
+        AF_TBL["analysis_feedback<br/>entity-level dismiss"]
     end
 
     subgraph MONITOR["可观测性"]
-        M1["Micrometer 指标<br/>sec.task.*"]
+        M1["Micrometer<br/>sec.task.* metrics"]
         M2["Prometheus 2.45<br/>Port 9090"]
         M3["Grafana 10.2<br/>Port 3000<br/>SOC Task Dashboard"]
-        M4["告警规则<br/>失败率 > 10%<br/>任务卡顿 2h+"]
-        M1 --> M2 --> M3
-        M2 --> M4
+        M4["Alert Rules<br/>失败率 > 10% → Warning<br/>卡顿 2h+ → Critical"]
     end
 
-    USER -->|"HTTP REST"| BACKEND
-    AI -->|"AI 研判请求"| BACKEND
-    BACKEND -->|"任务提交"| COMPUTE
-    BACKEND -->|"ES 增量挖掘"| STORAGE
-    BACKEND -->|"下钻挖掘"| STORAGE
-    COMPUTE -->|"结果写入"| STORAGE
-    COMPUTE -->|"状态回写"| PERSIST
-    BACKEND -->|"状态持久化"| PERSIST
-    BACKEND -->|"驳回实体"| PERSIST
-    BACKEND -->|"读取驳回"| PERSIST
-    STORAGE -->|"查询检索"| COMPUTE
-    STORAGE -->|"证据读取"| AI
-    BACKEND -.->|"指标上报"| MONITOR
+    subgraph PYTHON["AI 研判应用层<br/>bigdata-sec-python"]
+        P1["run_agent.py<br/>CLI entry point"]
+        P2["langgraph_agent.py<br/>LangGraphAgent<br/>3-node StateGraph<br/>ChatOpenAI"]
+        P3["structurizer.py<br/>Structurizer<br/>dedup · truncation · risk-sort"]
+        P4["report_generator.py<br/>ReportGenerator<br/>cross-index chain"]
+        P5["analyzer.py<br/>AnalysisResultChecker<br/>fallback/review detection"]
+    end
+
+    subgraph AIRFLOW["Airflow 调度层 (备用路径)"]
+        AF_DAG["threat_hunt_pipeline.py<br/>5-task DAG"]
+        AF_PARSE["parse_conf()<br/>TaskFlow API"]
+        AF_SPARK["BashOperator x N<br/>spark-submit per index"]
+        AF_AGG["aggregate_check()"]
+        AF_CB["Callback → Java API<br/>HMAC signed"]
+    end
+
+    %% User → API
+    USER -->|"REST"| TC
+    USER -->|"REST"| RC
+
+    %% API → Service
+    TC --> TO
+    TC --> TCS
+    CC --> ABS
+    TC --> ID
+
+    %% Service → Common
+    TO --> DME
+    TO --> EBC
+    TO --> PAC
+    TO --> TCS
+    TO --> SJK
+    ABS --> DME
+    DME --> DMT
+    EBC --> EFF
+
+    %% Service → Airflow
+    AC -.->|"备用"| AF_DAG
+
+    %% Common → Storage
+    DME -->|"PIT search_after"| ES_DB
+    DME -->|"CircuitBreaker"| ES_DB
+    EIM --> ES_DB
+    EBC -->|"jsonl.gz"| HDFS
+    PO -->|"Parquet checkpoint"| HDFS
+
+    %% Service → Persist
+    TCS --> PG
+    TO --> PG
+    TCS --> TC_TBL
+    TCS --> TE_TBL
+    TCS --> AR_TBL
+
+    %% Python
+    PAC -->|"subprocess"| P1
+    P1 --> P2
+    P1 --> P3
+    P1 --> P4
+    P1 --> P5
+
+    %% Spark
+    LMJ --> PO
+    TO -->|"spark-submit"| LMJ
+
+    %% Monitoring
+    API -->|"Micrometer"| M1
+    M1 --> M2
+    M2 --> M3
+    M2 --> M4
 
     style USER fill:#fff9c4
-    style AI fill:#e1f5fe
-    style BACKEND fill:#c8e6c9
+    style API fill:#bbdefb
+    style SERVICE fill:#c8e6c9
+    style COMMON fill:#ffe0b2
     style COMPUTE fill:#f3e5f5
-    style STORAGE fill:#ffe0b2
+    style STORAGE fill:#ffccbc
     style PERSIST fill:#d7ccc8
-    style MONITOR fill:#ffccbc
+    style MONITOR fill:#e1f5fe
+    style PYTHON fill:#fce4ec
+    style AIRFLOW fill:#e8f5e9

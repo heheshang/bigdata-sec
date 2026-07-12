@@ -18,13 +18,12 @@ graph TB
 
     subgraph HOST["Host Services (native)"]
         JAVA_API["Java API<br/>Spring Boot 3.2<br/>Port 8080<br/>bigdata-sec-api"]
-        PYTHON_AI["Python AI Agent<br/>Claude API<br/>bigdata-sec-python"]
-        PYS_BF["PySpark Job<br/>Mining Diff + Bloom Filter<br/>bigdata-sec-python"]
+        PYTHON_AI["Python AI Agent<br/>LangGraph + ChatOpenAI<br/>bigdata-sec-python"]
         SPARK_JOB["Scala Spark<br/>LogMiningJob<br/>bigdata-sec-spark"]
     end
 
     subgraph EXTERNAL["External"]
-        CLAUDE["Claude API<br/>anthropic"]
+        LLM["LLM API<br/>OpenAI / Compatible"]
         USER["Operator / REST Client"]
         YARN["YARN Cluster<br/>(prod only)"]
     end
@@ -33,9 +32,8 @@ graph TB
     JAVA_API -->|JDBC| PG
     JAVA_API -->|"ES REST"| ES
     JAVA_API -->|"subprocess"| PYTHON_AI
-    PYTHON_AI -->|"HTTPS"| CLAUDE
+    PYTHON_AI -->|"HTTPS"| LLM
     SPARK_JOB --> YARN
-    PYS_BF -->|"spark-submit"| SPARK_JOB
     
     JAVA_API -->|"Micrometer"| PROM
     PROM --> GRAF

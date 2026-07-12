@@ -1,0 +1,73 @@
+sequenceDiagram
+    participant User as 用户/系统
+    participant API as TaskController
+    participant ID as IdempotencyInterceptor
+    participant ORCH as TaskOrchestrator
+    participant DB as PostgreSQL
+    participant ES as Elasticsearch
+    participant EVI as EvidenceCompressor
+    participant PY as PythonAgent
+    participant YARN as Spark/YARN
+
+    User->>API: POST /api/v1/tasks {taskName, taskType, params}
+    API->>ID: Idempotency-Key check
+    ID->>DB: SELECT ... FOR UPDATE task_idempotency
+    alt New key
+        ID->>DB: INSERT task_idempotency (placeholder)
+        API->>DB: INSERT task_config (params::jsonb)
+        API-->>User: 201 Created {taskConfigId}
+    else Existing key
+        ID-->>API: Return existing task_config_id
+        API-->>User: 200 OK {existingTaskConfigId}
+    end
+
+    User->>API: POST /api/v1/tasks/{id}/start
+    API->>ORCH: executeTask(taskConfigId) @Async
+
+    ORCH->>DB: SELECT task_config
+    ORCH->>DB: INSERT task_execution (RUNNING)
+    ORCH->>DB: UPDATE pipeline_id = "local-{id}"
+
+    ORCH->>ORCH: resolveIndex(taskType) → "sec-{type}-*"
+
+    ORCH->>ES: executeDeltaMine()
+    Note over ORCH,ES: PIT + search_after<br/>pageSize=5000<br/>maxEmptyRetries=3
+    ES-->>ORCH: hits (events)
+
+    ORCH->>EVI: compressEvidence(hits)
+    EVI->>EVI: EvidenceFieldFilter (11 core fields)
+    EVI->>EVI: Dedup by SHA-256(raw_log)
+    EVI->>EVI: GZip → .jsonl.gz
+    EVI->>DB: UPDATE es_delta_cursor
+
+    ORCH->>DB: UPDATE status → AI_PENDING
+
+    ORCH->>PY: subprocess run_agent.py --input <json>
+    Note over ORCH,PY: Reads gzipped JSONL<br/>Samples up to 50 events
+    PY-->>ORCH: JSON analysis result
+
+    ORCH->>ORCH: determineThreatLevel()
+    ORCH->>ORCH: checkManualReview()
+
+    alt HAS drill-down entities AND threat >= HIGH
+        ORCH->>ORCH: triggerDrillDown()
+        Note over ORCH,ES: Expand time window -7d/+1d<br/>executeEntityMine across ALL 19 indices
+        ORCH->>PY: subprocess (drill LLM analysis)
+        ORCH->>DB: jsonb_set append drill report
+    end
+
+    alt requires_manual_review OR risk=CRITICAL
+        ORCH->>DB: UPDATE status → PENDING_MANUAL_REVIEW
+        ORCH-->>User: Task pending manual review
+    else
+        ORCH->>DB: UPDATE status → SUCCESS
+        ORCH->>DB: INSERT analysis_report
+        ORCH-->>User: Task complete
+    end
+
+    Note over ORCH: On any exception →<br/>UPDATE status FAILED
+
+    par Timeout Watcher
+        DB-->>ORCH: @Scheduled 5min check
+        Note over ORCH: RUNNING > 2h → FAILED<br/>AI_PENDING > 30min → FAILED
+    end
