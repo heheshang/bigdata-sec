@@ -20,7 +20,7 @@
 
 ### 现有安全状况
 - ES `xpack.security.enabled=false`，认证关闭
-- docker-compose 中硬编码密码（secpass、airflow/airflow）
+- docker-compose 中硬编码密码（postgres、airflow/airflow）
 - .env.example 含 placeholder（changeme）
 - 无密钥扫描、镜像漏洞扫描、SAST
 

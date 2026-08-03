@@ -528,7 +528,7 @@ jobs:
     services:
       postgres:
         image: postgres:16-alpine
-        env: { POSTGRES_DB: bigdata_sec, POSTGRES_USER: secuser, POSTGRES_PASSWORD: secpass }
+        env: { POSTGRES_DB: bigdata_sec, POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres }
         ports: [5432:5432]
       elasticsearch:
         image: elasticsearch:8.11.0

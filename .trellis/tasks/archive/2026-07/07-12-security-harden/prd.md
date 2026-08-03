@@ -16,7 +16,7 @@
 
 ### 密码外置
 
-- [ ] docker-compose.yml 移除所有硬编码密码（secpass, airflow/airflow, admin/admin）
+- [ ] docker-compose.yml 移除所有硬编码密码（postgres, airflow/airflow, admin/admin）
 - [ ] 所有密码/密钥统一通过 `.env` 注入
 - [ ] `.env.example` 中 placeholder 改为显式标记（`<your-password>`）
 - [ ] `.gitignore` 确认 `.env` 已忽略

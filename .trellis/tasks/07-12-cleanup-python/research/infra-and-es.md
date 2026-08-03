@@ -101,8 +101,8 @@ A pytest suite (296 lines) validates every mapping:
 
 ```
 POSTGRES_URL=jdbc:postgresql://postgres:5432/bigdata_sec
-POSTGRES_USER=secuser
-POSTGRES_PASSWORD=secpass
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=postgres
 ES_HOSTS=http://elasticsearch:9200
 CLAUDE_API_KEY=
 CLAUDE_MODEL=claude-sonnet-4-20250514

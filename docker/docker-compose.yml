@@ -6,14 +6,14 @@ services:
     container_name: bigdata-sec-postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-bigdata_sec}
-      POSTGRES_USER: ${POSTGRES_USER:-secuser}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secpass}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-secuser} -d ${POSTGRES_DB:-bigdata_sec}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-bigdata_sec}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -44,8 +44,8 @@ services:
     container_name: bigdata-sec-api
     environment:
       POSTGRES_URL: ${POSTGRES_URL:-jdbc:postgresql://postgres:5432/bigdata_sec}
-      POSTGRES_USER: ${POSTGRES_USER:-secuser}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secpass}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       ES_HOSTS: ${ES_HOSTS:-http://elasticsearch:9200}
       ES_USERNAME: ${ES_USERNAME:-}
       ES_PASSWORD: ${ES_PASSWORD:-}
